@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AR Book — Interactive Storytelling</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-hover: #334155;
+      --primary: #38bdf8;
+      --primary-dark: #0284c7;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --border: rgba(255, 255, 255, 0.1);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+
+    a {
+      text-decoration: none;
+      color: inherit;
+    }
+
+    /* Navigation */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: rgba(15, 23, 42, 0.85);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .nav-container {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 1rem 1.5rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .logo {
+      font-size: 1.25rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--primary);
+    }
+
+    .nav-links {
+      display: flex;
+      gap: 1.5rem;
+      font-size: 0.95rem;
+      color: var(--muted);
+    }
+
+    .nav-links a:hover {
+      color: var(--text);
+    }
+
+    /* Hero Section */
+    .hero {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 5rem 1.5rem 4rem;
+      text-align: center;
+    }
+
+    .badge {
+      display: inline-block;
+      background: rgba(56, 189, 248, 0.15);
+      color: var(--primary);
+      padding: 0.35rem 0.9rem;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      margin-bottom: 1.25rem;
+    }
+
+    .hero h1 {
+      font-size: clamp(2.25rem, 5vw, 3.75rem);
+      line-height: 1.15;
+      margin-bottom: 1.25rem;
+      letter-spacing: -0.03em;
+    }
+
+    .hero p {
+      max-width: 620px;
+      margin: 0 auto 2.25rem;
+      color: var(--muted);
+      font-size: 1.1rem;
+    }
+
+    .cta-group {
+      display: flex;
+      justify-content: center;
+      gap: 1rem;
+      flex-wrap: wrap;
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      color: #0f172a;
+      font-weight: 700;
+      padding: 0.9rem 1.8rem;
+      border-radius: 0.6rem;
+      transition: background 0.2s, transform 0.15s;
+    }
+
+    .btn-primary:hover {
+      background: #7dd3fc;
+      transform: translateY(-2px);
+    }
+
+    .btn-secondary {
+      background: var(--surface);
+      color: var(--text);
+      font-weight: 600;
+      padding: 0.9rem 1.8rem;
+      border-radius: 0.6rem;
+      border: 1px solid var(--border);
+      transition: background 0.2s;
+    }
+
+    .btn-secondary:hover {
+      background: var(--surface-hover);
+    }
+
+    /* Sections */
+    section {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 4rem 1.5rem;
+    }
+
+    .section-title {
+      text-align: center;
+      font-size: 1.85rem;
+      margin-bottom: 0.5rem;
+    }
+
+    .section-subtitle {
+      text-align: center;
+      color: var(--muted);
+      margin-bottom: 3rem;
+    }
+
+    /* How It Works Grid */
+    .steps-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 1.5rem;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 1rem;
+      padding: 1.75rem;
+    }
+
+    .step-num {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      background: rgba(56, 189, 248, 0.15);
+      color: var(--primary);
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 1rem;
+    }
+
+    .card h3 {
+      margin-bottom: 0.5rem;
+      font-size: 1.15rem;
+    }
+
+    .card p {
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+
+    /* Pages / Chapters Preview */
+    .pages-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 1.5rem;
+    }
+
+    .page-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 1rem;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .page-thumb {
+      height: 180px;
+      background: linear-gradient(135deg, #1e3a8a, #0f172a);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--primary);
+      font-weight: 600;
+      font-size: 1.1rem;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .page-body {
+      padding: 1.5rem;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .page-body h3 {
+      margin-bottom: 0.4rem;
+    }
+
+    .page-body p {
+      color: var(--muted);
+      font-size: 0.92rem;
+      margin-bottom: 1.25rem;
+    }
+
+    .tag {
+      font-size: 0.8rem;
+      color: var(--primary);
+      font-weight: 600;
+    }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border);
+      text-align: center;
+      padding: 2rem 1.5rem;
+      color: var(--muted);
+      font-size: 0.9rem;
+      margin-top: 2rem;
+    }
+
+    @media (max-width: 600px) {
+      .nav-links {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Header -->
+  <header>
+    <div class="nav-container">
+      <a href="#" class="logo">AR Book Studio</a>
+      <nav class="nav-links">
+        <a href="#how-it-works">How It Works</a>
+        <a href="#chapters">Book Pages</a>
+        <a href="#about">About</a>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Hero -->
+  <main>
+    <section class="hero">
+      <span class="badge">Augmented Reality Group Assignment</span>
+      <h1>Bring Every Page of Our Book to Life</h1>
+      <p>
+        Point your phone camera at the illustrated pages of our physical book to unlock interactive 3D models, animations, and audio right in your browser—no app download needed.
+      </p>
+      <div class="cta-group">
+        <!-- Link this button to your AR scanner HTML file -->
+        <a href="ar.html" class="btn-primary">Launch AR Scanner</a>
+        <a href="#how-it-works" class="btn-secondary">How to Use</a>
+      </div>
+    </section>
+
+    <!-- How It Works -->
+    <section id="how-it-works">
+      <h2 class="section-title">How It Works</h2>
+      <p class="section-subtitle">Three simple steps to experience the AR book</p>
+      <div class="steps-grid">
+        <div class="card">
+          <div class="step-num">1</div>
+          <h3>Open the AR Scanner</h3>
+          <p>Tap <strong>Launch AR Scanner</strong> on your smartphone or tablet and allow camera access when prompted.</p>
+        </div>
+        <div class="card">
+          <div class="step-num">2</div>
+          <h3>Scan a Book Page</h3>
+          <p>Hold your camera steady over any page marked with the AR icon in good lighting.</p>
+        </div>
+        <div class="card">
+          <div class="step-num">3</div>
+          <h3>Interact in 3D</h3>
+          <p>Watch characters and 3D scenes pop off the page. Tap objects or move your device to explore from every angle.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Book Pages / Chapters -->
+    <section id="chapters">
+      <h2 class="section-title">Interactive Book Pages</h2>
+      <p class="section-subtitle">Preview what unlocks when you scan each page</p>
+      <div class="pages-grid">
+        <div class="page-card">
+          <div class="page-thumb">Page 01 Illustration</div>
+          <div class="page-body">
+            <div>
+              <h3>Chapter 1: The Beginning</h3>
+              <p>Scan the opening illustration to reveal the main character and animated environment.</p>
+            </div>
+            <span class="tag">3D Model + Animation</span>
+          </div>
+        </div>
+
+        <div class="page-card">
+          <div class="page-thumb">Page 02 Illustration</div>
+          <div class="page-body">
+            <div>
+              <h3>Chapter 2: The Journey</h3>
+              <p>Explore a 3D map landmark with interactive hotspots and voice narration.</p>
+            </div>
+            <span class="tag">3D Scene + Audio</span>
+          </div>
+        </div>
+
+        <div class="page-card">
+          <div class="page-thumb">Page 03 Illustration</div>
+          <div class="page-body">
+            <div>
+              <h3>Chapter 3: The Finale</h3>
+              <p>Unlock the final climax scene with particle effects and background music.</p>
+            </div>
+            <span class="tag">Interactive Finale</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- About / Group Info -->
+    <section id="about">
+      <div class="card" style="text-align: center;">
+        <h2 style="margin-bottom: 0.75rem;">About This Project</h2>
+        <p style="max-width: 680px; margin: 0 auto;">
+          Created by our group using HTML5, CSS3, and WebAR technology. Designed to bridge traditional print storytelling with interactive 3D digital media.
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer>
+    <p>&copy; 2026 AR Group Assignment. Built for WebAR.</p>
+  </footer>
+
+</body>
+</html>
