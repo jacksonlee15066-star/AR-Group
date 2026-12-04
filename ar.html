@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AR Scanner — AR Book Studio</title>
+  <script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
+  <link rel="stylesheet" href="ar-style.css" />
+</head>
+<body>
+
+  <!-- Top HUD Bar -->
+  <div class="ar-topbar">
+    <a href="index.html" class="back-btn">&larr; Home</a>
+    <div id="status-pill" class="status-pill">Point camera at a book page</div>
+  </div>
+
+  <!-- Bottom Chapter Info Card (appears when a page is detected) -->
+  <div id="info-card" class="info-card hidden">
+    <h3 id="chapter-title">Chapter Title</h3>
+    <p id="chapter-desc">Chapter description appears here.</p>
+  </div>
+
+  <!-- MindAR + A-Frame Scene -->
+  <a-scene
+    mindar-image="imageTargetSrc: ./assets/book-targets.mind; maxTrack: 1;"
+    color-space="sRGB"
+    renderer="colorManagement: true, physicallyCorrectLights"
+    vr-mode-ui="enabled: false"
+    device-orientation-permission-ui="enabled: false"
+  >
+    <a-assets>
+      <a-asset-item id="modelPage1" src="./assets/page1-model.glb"></a-asset-item>
+      <a-asset-item id="modelPage2" src="./assets/page2-model.glb"></a-asset-item>
+      <a-asset-item id="modelPage3" src="./assets/page3-model.glb"></a-asset-item>
+    </a-assets>
+
+    <a-camera position="0 0 0" look-controls="enabled: false"></a-camera>
+
+    <!-- Page 1 (Target Index 0) -->
+    <a-entity id="target-0" mindar-image-target="targetIndex: 0">
+      <a-gltf-model src="#modelPage1" position="0 0 0.05" scale="0.5 0.5 0.5" rotation="90 0 0"></a-gltf-model>
+    </a-entity>
+
+    <!-- Page 2 (Target Index 1) -->
+    <a-entity id="target-1" mindar-image-target="targetIndex: 1">
+      <a-gltf-model src="#modelPage2" position="0 0 0.05" scale="0.5 0.5 0.5" rotation="90 0 0"></a-gltf-model>
+    </a-entity>
+
+    <!-- Page 3 (Target Index 2) -->
+    <a-entity id="target-2" mindar-image-target="targetIndex: 2">
+      <a-gltf-model src="#modelPage3" position="0 0 0.05" scale="0.5 0.5 0.5" rotation="90 0 0"></a-gltf-model>
+    </a-entity>
+  </a-scene>
+
+  <script src="ar-script.js"></script>
+</body>
+</html>
