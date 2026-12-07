@@ -13,14 +13,27 @@
   <!-- Top HUD Bar -->
   <div class="ar-topbar">
     <a href="index.html" class="back-btn">&larr; Home</a>
-    <div id="status-pill" class="status-pill">Point camera at a book page</div>
+
+    <div class="lang-group" role="group" aria-label="Narration Language">
+      <button type="button" class="lang-btn active" data-lang="en">EN</button>
+      <button type="button" class="lang-btn" data-lang="ms">BM</button>
+      <button type="button" class="lang-btn" data-lang="dtp">Dusun</button>
+    </div>
+
+    <div id="status-pill" class="status-pill">Point camera at a page</div>
   </div>
 
-  <!-- Bottom Chapter Info Card (appears when a page is detected) -->
+  <!-- Bottom Chapter Info Card -->
   <div id="info-card" class="info-card hidden">
-    <h3 id="chapter-title">Chapter Title</h3>
-    <p id="chapter-desc">Chapter description appears here.</p>
+    <div class="info-header">
+      <h3 id="chapter-title">Chapter Title</h3>
+      <button type="button" id="replay-btn" class="replay-btn">Replay</button>
+    </div>
+    <p id="chapter-desc">Chapter story description appears here.</p>
   </div>
+
+  <!-- Shared Narration Audio Element -->
+  <audio id="narration-audio" preload="auto"></audio>
 
   <!-- MindAR + A-Frame Scene -->
   <a-scene
@@ -38,17 +51,14 @@
 
     <a-camera position="0 0 0" look-controls="enabled: false"></a-camera>
 
-    <!-- Page 1 (Target Index 0) -->
     <a-entity id="target-0" mindar-image-target="targetIndex: 0">
       <a-gltf-model src="#modelPage1" position="0 0 0.05" scale="0.5 0.5 0.5" rotation="90 0 0"></a-gltf-model>
     </a-entity>
 
-    <!-- Page 2 (Target Index 1) -->
     <a-entity id="target-1" mindar-image-target="targetIndex: 1">
       <a-gltf-model src="#modelPage2" position="0 0 0.05" scale="0.5 0.5 0.5" rotation="90 0 0"></a-gltf-model>
     </a-entity>
 
-    <!-- Page 3 (Target Index 2) -->
     <a-entity id="target-2" mindar-image-target="targetIndex: 2">
       <a-gltf-model src="#modelPage3" position="0 0 0.05" scale="0.5 0.5 0.5" rotation="90 0 0"></a-gltf-model>
     </a-entity>
