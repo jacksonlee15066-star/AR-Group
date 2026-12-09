@@ -6,96 +6,116 @@ document.addEventListener("DOMContentLoaded", () => {
   const replayBtn = document.getElementById("replay-btn");
   const langButtons = document.querySelectorAll(".lang-btn");
   const audioEl = document.getElementById("narration-audio");
+  const sceneEl = document.querySelector("a-scene");
 
   let currentLang = "en";
   let activeChapter = null;
 
   const chapters = [
-    {
-      id: "target-0",
-      status: "Page 01 Detected",
-      title: {
-        en: "Chapter 1: The Beginning",
-        ms: "Bab 1: Permulaan",
-        dtp: "Batos 1: Kopuulon"
-      },
-      desc: {
-        en: "English narration for Chapter 1.",
-        ms: "Penceritaan Bahasa Melayu untuk Bab 1.",
-        dtp: "Pomorunan boros Dusun montok Batos 1."
-      },
-      audio: {
-        en: "./assets/audio/p1-en.mp3",
-        ms: "./assets/audio/p1-ms.mp3",
-        dtp: "./assets/audio/p1-dtp.mp3"
-      }
-    },
-    {
-      id: "target-1",
-      status: "Page 02 Detected",
-      title: {
-        en: "Chapter 2: The Journey",
-        ms: "Bab 2: Pengembaraan",
-        dtp: "Batos 2: Pamanahon"
-      },
-      desc: {
-        en: "English narration for Chapter 2.",
-        ms: "Penceritaan Bahasa Melayu untuk Bab 2.",
-        dtp: "Pomorunan boros Dusun montok Batos 2."
-      },
-      audio: {
-        en: "./assets/audio/p2-en.mp3",
-        ms: "./assets/audio/p2-ms.mp3",
-        dtp: "./assets/audio/p2-dtp.mp3"
-      }
-    },
-    {
-      id: "target-2",
-      status: "Page 03 Detected",
-      title: {
-        en: "Chapter 3: The Finale",
-        ms: "Bab 3: Pengakhiran",
-        dtp: "Batos 3: Kohompiton"
-      },
-      desc: {
-        en: "English narration for Chapter 3.",
-        ms: "Penceritaan Bahasa Melayu untuk Bab 3.",
-        dtp: "Pomorunan boros Dusun montok Batos 3."
-      },
-      audio: {
-        en: "./assets/audio/p3-en.mp3",
-        ms: "./assets/audio/p3-ms.mp3",
-        dtp: "./assets/audio/p3-dtp.mp3"
-      }
+    { number: 1, page: 2, model: "Scene 1.glb", scale: 0.0011 },
+    { number: 2, page: 3, model: "Scene 2.glb", scale: 0.001 },
+    { number: 3, page: 4, model: "Scene3.glb", scale: 0.13 },
+    { number: 4, page: 5, model: "Scene 4.glb", scale: 0.18 },
+    { number: 5, page: 6, model: "scene5.glb", scale: 0.015 },
+    { number: 6, page: 7, model: "Scene 6.glb", scale: 0.16 },
+    { number: 7, page: 8, model: "scene7.glb", scale: 0.015 },
+    { number: 8, page: 9, model: "scene8.glb", scale: 0.015 },
+    { number: 9, page: 10, model: "scene9.glb", scale: 0.015 },
+    { number: 11, page: 11, model: "scene 11.glb", scale: 0.0022 },
+    { number: 12, page: 12, model: "scene 12.glb", scale: 0.16 }
+  ].map((chapter, index) => ({
+    ...chapter,
+    id: `target-${index}`,
+    status: `Page ${String(chapter.page).padStart(2, "0")} detected`,
+    title: `Scene ${chapter.number}`,
+    audio: {
+      en: `./CERITA%20SCENE%20${chapter.number}%20%28E%29.mp3`,
+      ms: `./CERITA%20SCENE%20${chapter.number}%20%28M%29.mp3`
     }
-  ];
+  }));
 
-  function playChapterAudio(chapter) {
-    if (!chapter) return;
-    const src = chapter.audio[currentLang];
-    if (!src) return;
-
-    audioEl.pause();
-    audioEl.src = src;
-    audioEl.currentTime = 0;
-    audioEl.play().catch(() => {});
+  function setStatus(message) {
+    statusPill.textContent = message;
   }
 
   function stopAudio() {
     audioEl.pause();
-    audioEl.currentTime = 0;
+    audioEl.removeAttribute("src");
+    audioEl.load();
   }
 
   function renderChapterInfo(chapter) {
-    if (!chapter) return;
-    chapterTitle.textContent = chapter.title[currentLang] || chapter.title.en;
-    chapterDesc.textContent = chapter.desc[currentLang] || chapter.desc.en;
+    chapterTitle.textContent = chapter.title;
+    chapterDesc.textContent = currentLang === "iba"
+      ? "The model is available. Iban narration will be added when the audio is ready."
+      : `${currentLang === "en" ? "English" : "Malay"} narration for ${chapter.title}.`;
   }
 
-  langButtons.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      currentLang = btn.dataset.lang;
-      langButtons.forEach((b) => b.classList.toggle("active", b === btn));
+  function playChapterAudio(chapter) {
+    if (!chapter) return;
+
+    if (currentLang === "iba") {
+      stopAudio();
+      setStatus(`${chapter.status} — Iban narration is not available yet`);
+      return;
+    }
+
+    const requestedLang = currentLang;
+    const src = chapter.audio[requestedLang];
+    if (!src) {
+      setStatus(`No ${requestedLang} narration is available for ${chapter.title}`);
+      return;
+    }
+
+    audioEl.pause();
+    audioEl.src = src;
+    audioEl.currentTime = 0;
+    audioEl.play().then(() => {
+      if (activeChapter === chapter && currentLang === requestedLang) {
+        setStatus(chapter.status);
+      }
+    }).catch((error) => {
+      if (activeChapter !== chapter || currentLang !== requestedLang) return;
+
+      if (error.name === "NotAllowedError") {
+        setStatus("Tap Replay to start narration");
+      } else {
+        setStatus(`Could not play narration for ${chapter.title}`);
+        console.error("Narration playback failed:", error);
+      }
+    });
+  }
+
+  function showChapterModel(chapter) {
+    const targetEl = document.getElementById(chapter.id);
+    if (targetEl.querySelector(".chapter-model")) return;
+
+    const modelEl = document.createElement("a-gltf-model");
+    modelEl.classList.add("chapter-model");
+    modelEl.setAttribute("src", `./optimized-models/${encodeURIComponent(chapter.model)}`);
+    modelEl.setAttribute("position", "0 0 0.1");
+    modelEl.setAttribute("rotation", "0 0 0");
+    modelEl.setAttribute("scale", `${chapter.scale} ${chapter.scale} ${chapter.scale}`);
+    modelEl.setAttribute("animation-mixer", "loop: repeat");
+    modelEl.addEventListener("model-error", (event) => {
+      if (activeChapter === chapter) {
+        setStatus(`Could not load the model for ${chapter.title}`);
+      }
+      console.error(`Model loading failed for ${chapter.title}:`, event.detail);
+    });
+    targetEl.appendChild(modelEl);
+  }
+
+  function hideChapterModel(chapter) {
+    const targetEl = document.getElementById(chapter.id);
+    const modelEl = targetEl.querySelector(".chapter-model");
+    if (modelEl) modelEl.remove();
+  }
+
+  langButtons.forEach((button) => {
+    button.addEventListener("click", () => {
+      currentLang = button.dataset.lang;
+      langButtons.forEach((item) => item.classList.toggle("active", item === button));
 
       if (activeChapter) {
         renderChapterInfo(activeChapter);
@@ -105,8 +125,13 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   replayBtn.addEventListener("click", () => {
-    if (activeChapter) {
-      playChapterAudio(activeChapter);
+    if (activeChapter) playChapterAudio(activeChapter);
+  });
+
+  audioEl.addEventListener("error", () => {
+    if (activeChapter && currentLang !== "iba") {
+      setStatus(`Could not load narration for ${activeChapter.title}`);
+      console.error("Narration audio failed to load:", audioEl.error);
     }
   });
 
@@ -115,20 +140,50 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!targetEl) return;
 
     targetEl.addEventListener("targetFound", () => {
+      if (activeChapter && activeChapter !== chapter) {
+        stopAudio();
+        hideChapterModel(activeChapter);
+      }
+
       activeChapter = chapter;
-      statusPill.textContent = chapter.status;
+      setStatus(chapter.status);
       renderChapterInfo(chapter);
       infoCard.classList.remove("hidden");
+      showChapterModel(chapter);
       playChapterAudio(chapter);
     });
 
     targetEl.addEventListener("targetLost", () => {
-      if (activeChapter && activeChapter.id === chapter.id) {
-        activeChapter = null;
-        statusPill.textContent = "Point camera at a page";
-        infoCard.classList.add("hidden");
-        stopAudio();
-      }
+      if (activeChapter !== chapter) return;
+
+      activeChapter = null;
+      setStatus("Scan a story page (2–12)");
+      infoCard.classList.add("hidden");
+      stopAudio();
+      hideChapterModel(chapter);
     });
+  });
+
+  sceneEl.addEventListener("arReady", () => {
+    setStatus("Camera ready — scan a story page (2–12)");
+  });
+
+  sceneEl.addEventListener("arError", (event) => {
+    setStatus("Scanner failed to start. Check camera access and scene 1.mind.");
+    console.error("MindAR failed to start:", event.detail);
+  });
+
+  window.addEventListener("unhandledrejection", (event) => {
+    const error = event.reason;
+    if (error instanceof TypeError && error.message === "Failed to fetch") {
+      setStatus("Could not load scene 1.mind. Ensure it is published with the site.");
+      console.error("MindAR could not fetch scene 1.mind:", error);
+    } else if (error instanceof RangeError) {
+      setStatus("The scene 1.mind file is invalid or incomplete.");
+      console.error("MindAR could not decode scene 1.mind:", error);
+    } else if (error && error.name === "NotAllowedError") {
+      setStatus("Camera access was denied. Allow camera permission and reload.");
+      console.error("Camera access was denied:", error);
+    }
   });
 });
