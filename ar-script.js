@@ -1,17 +1,18 @@
 /*
- * AR Scanner — mobile camera fix (drop-in replacement for ar-script.js)
+ * AR Scanner — mobile fix v2 (drop-in replacement for ar-script.js)
  * ---------------------------------------------------------------
- * This file is self-contained: it injects its own start button and status UI,
- * so NO change to ar.html is required. Just replace ar-script.js in the repo.
+ * Self-contained: injects its own status/error UI, so ar.html needs no change.
  *
- * Fixes:
- * 1. autoStart:false + a real "Start Camera" tap → required by iOS Safari and
- *    Android Chrome before getUserMedia is allowed.
- * 2. Camera permission is requested first; every failure is explained on
- *    screen instead of failing silently to a black screen.
- * 3. Models load only when a page is detected. The old code preloaded all 12
- *    GLB files (~214 MB) on arReady, which froze or killed the tab on phones.
- * 4. arReady watchdog + ?debug=1 event log for phone-side troubleshooting.
+ * Behaviour:
+ * 1. The camera opens BY ITSELF as soon as this page loads — no extra button.
+ *    (MindAR's own auto-start is replaced by a version that first asks for the
+ *    camera permission, so a denial produces a readable message instead of a
+ *    silent black screen.)
+ * 2. 3D models are downloaded only for the page that was actually recognised,
+ *    with a live percentage in the status pill. The old code queued all 12 GLB
+ *    files (~214 MB) the moment the camera came up, which froze/killed the tab.
+ * 3. Every camera failure is explained on screen with a Retry button.
+ * 4. ?debug=1 shows an event log for phone-side troubleshooting.
  */
 (() => {
   "use strict";
@@ -24,37 +25,35 @@
 
   const DEBUG = new URLSearchParams(location.search).has("debug");
 
-  /* ---------- 1. keep MindAR from auto-starting the camera ----------
-     Editing the mindar-image attribute after A-Frame has parsed it breaks the
-     component, so instead we hold on to its real start() and stop the
-     automatic call that MindAR makes on "renderstart". */
-  let arSystem = null;
+  /* ---------- 1. take over MindAR's auto-start ----------
+     Editing the mindar-image attribute after A-Frame parsed it breaks the
+     component, so we keep its real start() and stop the automatic call that
+     MindAR makes on "renderstart". We call the real one ourselves right away. */
   let startArReal = null;
   sceneEl.addEventListener("loaded", () => {
     const system = sceneEl.systems && sceneEl.systems["mindar-image-system"];
     if (system && typeof system.start === "function") {
-      arSystem = system;
       startArReal = system.start.bind(system);
-      system.start = () => console.log("[AR] autostart suppressed, waiting for tap");
+      system.start = () => log("inner start() suppressed, using controlled start");
     }
+    autoStart();
   }, { once: true });
 
-  /* ---------- 2. build the UI we need, whatever ar.html looks like ---------- */
+  /* ---------- 2. UI ---------- */
   const style = document.createElement("style");
   style.textContent = `
-    .arfix-gate{position:fixed;inset:0;z-index:99990;display:flex;align-items:center;
+    .arfix-gate{position:fixed;inset:0;z-index:99990;display:none;align-items:center;
       justify-content:center;padding:24px;color:#fff;text-align:center;
       background:radial-gradient(circle at 50% 30%,#16202c 0%,#070a0e 70%);
       font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-    .arfix-gate.hidden{display:none}
+    .arfix-gate.on{display:flex}
     .arfix-card{max-width:420px;width:100%}
-    .arfix-card h2{font-size:1.35rem;margin:0 0 10px}
+    .arfix-card h2{font-size:1.3rem;margin:0 0 10px}
     .arfix-card p{font-size:.95rem;line-height:1.5;color:#b9c4d0;margin:0 0 18px}
-    .arfix-btn{width:100%;padding:16px 20px;font-size:1.05rem;font-weight:600;
+    .arfix-btn{width:100%;padding:15px 20px;font-size:1rem;font-weight:600;
       color:#05121a;background:linear-gradient(180deg,#7ce7b3,#38c98a);border:0;
       border-radius:14px;cursor:pointer;box-shadow:0 10px 26px rgba(56,201,138,.28)}
-    .arfix-btn:disabled{opacity:.55;cursor:progress}
-    .arfix-detail{margin-top:16px!important;font-size:.82rem!important;
+    .arfix-detail{margin-top:14px!important;font-size:.82rem!important;
       color:#ffb3b3!important;white-space:pre-wrap}
     .arfix-tips{margin-top:18px;font-size:.78rem;color:#7e8b99;line-height:1.6;text-align:left}
     #arfix-log{position:fixed;left:8px;right:8px;bottom:8px;z-index:99991;
@@ -70,12 +69,12 @@
   gate.className = "arfix-gate";
   gate.innerHTML = `
     <div class="arfix-card">
-      <h2>Start AR Scanner</h2>
-      <p class="arfix-msg">Tap the button, allow camera access, then point the camera at a page of the storybook.</p>
-      <button class="arfix-btn" type="button">Start Camera</button>
+      <h2 class="arfix-title">Camera could not start</h2>
+      <p class="arfix-msg"></p>
+      <button class="arfix-btn" type="button">Try again</button>
       <p class="arfix-detail"></p>
       <div class="arfix-tips">
-        • Use Safari (iPhone) or Chrome (Android) — in-app browsers block the camera.<br />
+        • Open this page in Safari (iPhone) or Chrome (Android) — in-app browsers block the camera.<br />
         • The page must be on https:// (GitHub Pages is fine).<br />
         • First run downloads a 9.8&nbsp;MB target file — keep the page open.
       </div>
@@ -92,9 +91,11 @@
   if (document.body) mount();
   else document.addEventListener("DOMContentLoaded", mount);
 
-  const startBtn = gate.querySelector(".arfix-btn");
+  const gateTitle = gate.querySelector(".arfix-title");
   const gateMsg = gate.querySelector(".arfix-msg");
   const gateDetail = gate.querySelector(".arfix-detail");
+  const retryBtn = gate.querySelector(".arfix-btn");
+  retryBtn.addEventListener("click", () => location.reload());
 
   const statusPill = document.getElementById("status-pill");
   const audioEl = document.getElementById("narration-audio");
@@ -111,10 +112,11 @@
 
   function setStatus(message) {
     if (statusPill) statusPill.textContent = message;
-    log(`status: ${message}`);
   }
 
   /* ---------- 3. chapters ---------- */
+  const READY_TEXT = "Point the camera at a story page";
+
   const chapters = [
     { number: 1, page: 2, targetIndex: 0, model: "Scene 1.glb", scale: 0.0011 },
     { number: 2, page: 3, targetIndex: 1, model: "Scene 2.glb", scale: 0.001 },
@@ -131,11 +133,10 @@
   ].map((chapter) => ({
     ...chapter,
     id: `target-${chapter.targetIndex}`,
-    status: `Page ${String(chapter.page).padStart(2, "0")} detected`,
-    title: `Scene ${chapter.number}`
+    title: `Scene ${chapter.number}`,
+    pageLabel: `Page ${String(chapter.page).padStart(2, "0")}`
   }));
 
-  const models = new Map();
   let currentLang = "en";
   let activeChapter = null;
   let arReady = false;
@@ -145,35 +146,75 @@
     return new URL(relative, location.href).href;
   }
 
-  /* ---------- 4. lazy model loading ---------- */
-  function ensureModel(chapter) {
-    if (models.has(chapter.number)) return models.get(chapter.number);
-
-    const targetEl = document.getElementById(chapter.id);
-    if (!targetEl) return null;
-
+  /* ---------- 4. on-demand model loading with progress ---------- */
+  function createModelEl(chapter, src) {
     const modelEl = document.createElement("a-gltf-model");
     modelEl.classList.add("chapter-model");
-    modelEl.setAttribute("src", assetUrl(`assets/models/${encodeURIComponent(chapter.model)}`));
     modelEl.setAttribute("position", "0 0 0.01");
     modelEl.setAttribute("rotation", "0 0 0");
     modelEl.setAttribute("scale", `${chapter.scale} ${chapter.scale} ${chapter.scale}`);
     modelEl.setAttribute("animation-mixer", "loop: repeat");
-
     modelEl.addEventListener("model-loaded", () => {
-      modelEl.hasLoadedModel = true;
+      chapter.ready = true;
       log(`model loaded: ${chapter.model}`);
-      if (activeChapter === chapter) setStatus(chapter.status);
+      if (activeChapter === chapter) setStatus(`${chapter.pageLabel} detected`);
     });
     modelEl.addEventListener("model-error", () => {
       log(`model failed: ${chapter.model}`);
-      if (activeChapter === chapter) setStatus(`Could not load the 3D model for ${chapter.title}`);
+      if (activeChapter === chapter) setStatus(`${chapter.pageLabel} detected — model failed to load`);
+    });
+    modelEl.setAttribute("src", src);
+    modelEl.setAttribute("visible", false);
+    return modelEl;
+  }
+
+  function loadModel(chapter) {
+    if (chapter.loading) return chapter.loading;
+
+    const url = assetUrl(`assets/models/${encodeURIComponent(chapter.model)}`);
+    const targetEl = document.getElementById(chapter.id);
+    if (!targetEl) return null;
+
+    chapter.loading = (async () => {
+      log(`model request: ${chapter.model}`);
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+      const total = Number(response.headers.get("content-length")) || 0;
+      let blob;
+
+      if (response.body && typeof response.body.getReader === "function") {
+        const reader = response.body.getReader();
+        const chunks = [];
+        let received = 0;
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          chunks.push(value);
+          received += value.length;
+          if (total && activeChapter === chapter) {
+            setStatus(`Downloading ${chapter.title}… ${Math.min(99, Math.round((received / total) * 100))}%`);
+          }
+        }
+        blob = new Blob(chunks, { type: "model/gltf-binary" });
+      } else {
+        blob = await response.blob();
+      }
+
+      chapter.blobUrl = URL.createObjectURL(blob);
+      const modelEl = createModelEl(chapter, chapter.blobUrl);
+      chapter.el = modelEl;
+      targetEl.appendChild(modelEl);
+      if (activeChapter === chapter) modelEl.setAttribute("visible", true);
+      return modelEl;
+    })().catch((error) => {
+      chapter.loading = null;
+      log(`model error: ${chapter.model} ${error.message}`);
+      if (activeChapter === chapter) setStatus(`${chapter.pageLabel} detected — model failed to load`);
+      return null;
     });
 
-    models.set(chapter.number, modelEl);
-    targetEl.appendChild(modelEl);
-    log(`model request: ${chapter.model}`);
-    return modelEl;
+    return chapter.loading;
   }
 
   /* ---------- 5. narration ---------- */
@@ -191,26 +232,23 @@
   }
 
   function playChapterAudio(chapter) {
-    if (!aplayer() || !chapter) return;
+    if (!audioEl || typeof audioEl.play !== "function" || !chapter) return;
     const src = chapterAudioUrl(chapter, currentLang);
     if (!src) {
       stopAudio();
-      setStatus(`${chapter.status} — Iban narration is not available yet`);
+      setStatus(`${chapter.pageLabel} detected — Iban narration is not available yet`);
       return;
     }
     audioEl.pause();
     audioEl.src = src;
     audioEl.currentTime = 0;
-    audioEl.play().then(() => {
-      if (activeChapter === chapter) setStatus(chapter.status);
-    }).catch((error) => {
-      if (activeChapter !== chapter) return;
-      if (error.name === "NotAllowedError") setStatus("Narration blocked — tap the page again");
-      else setStatus(`Could not play narration for ${chapter.title}`);
+    audioEl.play().catch((error) => {
+      // iOS blocks audio until the user has touched the screen once.
+      if (error.name === "NotAllowedError") {
+        log("narration blocked by autoplay policy");
+        setStatus(`${chapter.pageLabel} detected — tap the screen to hear the story`);
+      }
     });
-  }
-  function aplayer() {
-    return audioEl && typeof audioEl.play === "function";
   }
 
   /* ---------- 6. wiring ---------- */
@@ -224,31 +262,43 @@
 
   chapters.forEach((chapter) => {
     const targetEl = document.getElementById(chapter.id);
-    if (!targetEl) return;
+    if (!targetEl) {
+      log(`missing target element ${chapter.id}`);
+      return;
+    }
 
     targetEl.addEventListener("targetFound", () => {
-      log(`targetFound ${chapter.id}`);
-      const modelEl = ensureModel(chapter);
-      if (modelEl) modelEl.setAttribute("visible", true);
-      if (activeChapter !== chapter) {
-        if (activeChapter) {
-          const previous = models.get(activeChapter.number);
-          if (previous) previous.setAttribute("visible", false);
-        }
-        activeChapter = chapter;
-        playChapterAudio(chapter);
+      log(`targetFound ${chapter.id} (${chapter.model})`);
+      if (activeChapter && activeChapter !== chapter) {
+        const previous = activeChapter.el;
+        if (previous) previous.setAttribute("visible", false);
+        if (audioEl) audioEl.pause();
       }
-      if (modelEl && modelEl.hasLoadedModel) setStatus(chapter.status);
-      else setStatus(`Loading ${chapter.title}…`);
+
+      const wasActive = activeChapter === chapter;
+      activeChapter = chapter;
+
+      if (chapter.el && chapter.ready) {
+        chapter.el.setAttribute("visible", true);
+        setStatus(`${chapter.pageLabel} detected`);
+      } else if (chapter.el) {
+        chapter.el.setAttribute("visible", true);
+        setStatus(`Loading ${chapter.title}…`);
+      } else {
+        setStatus(`Loading ${chapter.title}…`);
+        loadModel(chapter);
+      }
+
+      if (!wasActive) playChapterAudio(chapter);
     });
 
     targetEl.addEventListener("targetLost", () => {
       log(`targetLost ${chapter.id}`);
-      const modelEl = models.get(chapter.number);
-      if (modelEl) modelEl.setAttribute("visible", false);
+      if (chapter.el) chapter.el.setAttribute("visible", false);
       if (activeChapter === chapter) {
         activeChapter = null;
-        setStatus("Camera ready — point at a story page");
+        if (audioEl) audioEl.pause();
+        setStatus(READY_TEXT);
       }
     });
   });
@@ -257,31 +307,37 @@
     clearTimeout(watchdog);
     arReady = true;
     log("arReady");
-    gate.classList.add("hidden");
-    setStatus("Camera ready — point at a story page");
+    gate.classList.remove("on");
+    setStatus(READY_TEXT);
   });
 
   sceneEl.addEventListener("arError", (event) => {
     clearTimeout(watchdog);
-    const detail = event && event.detail ? JSON.stringify(event.detail) : "unknown";
+    let detail = "unknown";
+    try {
+      if (event && event.detail && event.detail.error) {
+        const err = event.detail.error;
+        detail = `${err.name || "Error"}: ${err.message || ""}`;
+      } else if (event && event.detail) {
+        detail = JSON.stringify(event.detail);
+      }
+    } catch (error) {
+      detail = "unknown";
+    }
     log(`arError ${detail}`);
-    showGateError(
-      "The AR engine could not start the camera.",
-      `MindAR said: ${detail}\nCheck that the page is on https://, that no other app is using the camera, then reload.`
-    );
+    showFailure("The AR engine could not start the camera.", detail);
   });
 
-  function showGateError(title, detail) {
+  function showFailure(title, detail) {
     mount();
-    gate.classList.remove("hidden");
-    startBtn.disabled = false;
-    startBtn.textContent = "Try again";
-    gateMsg.textContent = title;
-    gateDetail.textContent = detail;
+    gateTitle.textContent = title;
+    gateMsg.textContent = "Allow camera access, then reload the page.";
+    gateDetail.textContent = detail || "";
+    gate.classList.add("on");
     setStatus("Camera failed — see message");
   }
 
-  /* ---------- 7. environment + start ---------- */
+  /* ---------- 7. auto start ---------- */
   function environmentProblems() {
     const problems = [];
     if (!window.isSecureContext) {
@@ -311,19 +367,24 @@
     }
   }
 
+  let started = false;
+
   async function startScanner() {
-    startBtn.disabled = true;
-    gateDetail.textContent = "";
+    if (started) return;
+    started = true;
 
     const problems = environmentProblems();
     if (problems.length) {
-      showGateError("The camera cannot be opened here.", problems.join("\n"));
+      started = false;
+      showFailure("The camera cannot be opened here.", problems.join("\n"));
       return;
     }
 
-    setStatus("Requesting camera permission…");
-    gateMsg.textContent = "Waiting for camera permission…";
+    setStatus("Opening camera…");
 
+    // Ask for the camera ourselves first: this is what turns a silent black
+    // screen into a readable message, and it pre-grants the permission MindAR
+    // is about to need.
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
@@ -332,40 +393,53 @@
       stream.getTracks().forEach((track) => track.stop());
       log("permission granted");
     } catch (error) {
+      started = false;
       log(`getUserMedia failed: ${error.name}`);
-      showGateError("Camera access was blocked.", explainCameraError(error));
+      showFailure("Camera access was blocked.", explainCameraError(error));
       return;
     }
-
-    gateMsg.textContent = "Starting the scanner… this can take a few seconds on mobile data.";
-    setStatus("Starting scanner…");
-
-    await new Promise((resolve) => setTimeout(resolve, 350));
 
     if (!startArReal) {
       const system = sceneEl.systems && sceneEl.systems["mindar-image-system"];
       if (system && typeof system.start === "function") startArReal = system.start.bind(system);
     }
     if (!startArReal) {
-      showGateError("The AR engine did not load.", "MindAR failed to initialise. Check your connection and reload.");
+      started = false;
+      showFailure("The AR engine did not load.", "MindAR failed to initialise. Check your connection and reload.");
       return;
     }
 
+    setStatus("Starting scanner…");
     startArReal();
 
     clearTimeout(watchdog);
     watchdog = setTimeout(() => {
       if (!arReady) {
         setStatus("Still starting — the 9.8 MB target file is downloading");
-        log("watchdog: arReady not fired after 20s");
+        log("watchdog: arReady not fired after 25s");
       }
-    }, 20000);
+    }, 25000);
   }
 
-  startBtn.addEventListener("click", startScanner);
+  function autoStart() {
+    const kick = () => setTimeout(startScanner, 150);
+    if (sceneEl.renderStarted) kick();
+    else {
+      sceneEl.addEventListener("renderstart", kick, { once: true });
+      // Safety net: some builds never emit renderstart on the very first frame.
+      setTimeout(() => {
+        if (!started && !arReady) kick();
+      }, 1200);
+    }
+  }
 
-  const early = environmentProblems();
-  if (early.length) gateDetail.textContent = early.join("\n");
+  // If the tab was opened in the background, the very first attempt may have
+  // been throttled. Try once more when the page becomes visible.
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && !arReady && !started && !gate.classList.contains("on")) {
+      startScanner();
+    }
+  });
 
   log(`ready (debug=${DEBUG})`);
 })();
