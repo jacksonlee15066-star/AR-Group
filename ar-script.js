@@ -118,22 +118,27 @@
   const READY_TEXT = "Point the camera at a story page";
 
   // 全局模型尺寸倍率（在每页自己的 scale 之上再乘一次）
-  // 0.45 = 现在的大小；想恢复原来大小改成 1
-  const MODEL_SCALE = 0.45;
+  // 1   = 每页原本调好的大小（默认）
+  // 0.45= 之前那个偏小的版本
+  // 想临时试大小：网址后面加 ?scale=1.6（不用改代码、不用重新上传）
+  const MODEL_SCALE = (() => {
+    const v = parseFloat(new URLSearchParams(location.search).get("scale"));
+    return isFinite(v) && v > 0 ? v : 1;
+  })();
 
   const chapters = [
-    { number: 1, page: 2, targetIndex: 0, model: "Scene 1.glb", scale: 0.45 },
-    { number: 2, page: 3, targetIndex: 1, model: "Scene 2.glb", scale: 0.45 },
-    { number: 3, page: 4, targetIndex: 2, model: "Scene3.glb", scale: 0.45 },
-    { number: 4, page: 5, targetIndex: 3, model: "Scene 4.glb", scale: 0.45 },
-    { number: 5, page: 6, targetIndex: 4, model: "scene5.glb", scale: 0.45 },
-    { number: 6, page: 7, targetIndex: 5, model: "Scene 6.glb", scale: 0.45 },
-    { number: 7, page: 8, targetIndex: 6, model: "scene7.glb", scale: 0.45 },
-    { number: 8, page: 9, targetIndex: 7, model: "scene8.glb", scale: 0.45 },
-    { number: 9, page: 10, targetIndex: 8, model: "scene9.glb", scale: 0.45 },
-    { number: 10, page: 11, targetIndex: 11, model: "Scene 10.glb", scale: 0.45},
-    { number: 11, page: 12, targetIndex: 9, model: "scene 11.glb", scale: 0.45 },
-    { number: 12, page: 13, targetIndex: 10, model: "scene 12.glb", scale: 0.45 }
+    { number: 1, page: 2, targetIndex: 0, model: "Scene 1.glb", scale: 0.0011 },
+    { number: 2, page: 3, targetIndex: 1, model: "Scene 2.glb", scale: 0.001 },
+    { number: 3, page: 4, targetIndex: 2, model: "Scene3.glb", scale: 0.0065 },
+    { number: 4, page: 5, targetIndex: 3, model: "Scene 4.glb", scale: 0.009 },
+    { number: 5, page: 6, targetIndex: 4, model: "scene5.glb", scale: 0.00075 },
+    { number: 6, page: 7, targetIndex: 5, model: "Scene 6.glb", scale: 0.008 },
+    { number: 7, page: 8, targetIndex: 6, model: "scene7.glb", scale: 0.00075 },
+    { number: 8, page: 9, targetIndex: 7, model: "scene8.glb", scale: 0.00075 },
+    { number: 9, page: 10, targetIndex: 8, model: "scene9.glb", scale: 0.00075 },
+    { number: 10, page: 11, targetIndex: 11, model: "Scene 10.glb", scale: 0.00011 },
+    { number: 11, page: 12, targetIndex: 9, model: "scene 11.glb", scale: 0.00011 },
+    { number: 12, page: 13, targetIndex: 10, model: "scene 12.glb", scale: 0.008 }
   ].map((chapter) => ({
     ...chapter,
     id: `target-${chapter.targetIndex}`,

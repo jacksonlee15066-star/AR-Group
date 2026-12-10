@@ -6,7 +6,18 @@
   <title>AR Scanner — AR Book Studio</title>
   <script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>
   <script src="vendor/aframe-extras/aframe-extras.min.js"></script>
+  <script>
+  // vendor 没上传/加载失败时，自动回退到 CDN，避免 "MindAR failed to initialise"
+  if (!(window.AFRAME && AFRAME.components && AFRAME.components["animation-mixer"])) {
+    document.write('<script src="https://cdn.jsdelivr.net/npm/aframe-extras@7.5.0/dist/aframe-extras.min.js"><\/script>');
+  }
+  </script>
   <script src="vendor/mindar/mindar-image-aframe.prod.js"></script>
+  <script>
+  if (!(window.MINDAR && window.MINDAR.IMAGE)) {
+    document.write('<script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"><\/script>');
+  }
+  </script>
   <!-- 关键路径预热：A-Frame / MindAR 还在下载时就把识别库 scenes.mind 拉下来 -->
   <script>
   (function () {
@@ -56,6 +67,17 @@
     <a-entity id="target-11" mindar-image-target="targetIndex: 11"></a-entity>
   </a-scene>
 
+  <script>
+  // 本机 draco 解码器不存在时，回退到 Google 的官方 CDN
+  (function () {
+    fetch("vendor/draco/draco_decoder.wasm", { method: "HEAD" })
+      .then(function (r) { if (!r.ok) throw new Error("404"); })
+      .catch(function () {
+        var sc = document.querySelector("a-scene");
+        if (sc) sc.setAttribute("gltf-model", "dracoDecoderPath: https://www.gstatic.com/draco/versioned/decoders/1.5.6/");
+      });
+  })();
+  </script>
   <script src="ar-script.js"></script>
   <script>
   // 把识别库 / 模型 / 旁白存进手机本地：第二次打开扫描几乎不用等网络
