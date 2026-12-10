@@ -117,6 +117,10 @@
   /* ---------- 3. chapters ---------- */
   const READY_TEXT = "Point the camera at a story page";
 
+  // 全局模型尺寸倍率（在每页自己的 scale 之上再乘一次）
+  // 0.45 = 现在的大小；想恢复原来大小改成 1
+  const MODEL_SCALE = 0.45;
+
   const chapters = [
     { number: 1, page: 2, targetIndex: 0, model: "Scene 1.glb", scale: 0.0011 },
     { number: 2, page: 3, targetIndex: 1, model: "Scene 2.glb", scale: 0.001 },
@@ -152,7 +156,8 @@
     modelEl.classList.add("chapter-model");
     modelEl.setAttribute("position", "0 0 0.01");
     modelEl.setAttribute("rotation", "0 0 0");
-    modelEl.setAttribute("scale", `${chapter.scale} ${chapter.scale} ${chapter.scale}`);
+    const s = chapter.scale * MODEL_SCALE;
+    modelEl.setAttribute("scale", `${s} ${s} ${s}`);
     modelEl.setAttribute("animation-mixer", "loop: repeat");
     modelEl.addEventListener("model-loaded", () => {
       chapter.ready = true;
@@ -176,8 +181,17 @@
     if (!targetEl) return null;
 
     chapter.loading = (async () => {
+      if (chapter.bytes) {
+        log(`model from cache: ${chapter.model}`);
+        const modelEl = createModelEl(chapter, URL.createObjectURL(new Blob([chapter.bytes], { type: "model/gltf-binary" })));
+        chapter.el = modelEl;
+        targetEl.appendChild(modelEl);
+        if (activeChapter === chapter) modelEl.setAttribute("visible", true);
+        return modelEl;
+      }
+
       log(`model request: ${chapter.model}`);
-      const response = await fetch(url);
+      const response = await fetch(url, { cache: "force-cache" });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
 
       const total = Number(response.headers.get("content-length")) || 0;
@@ -309,6 +323,7 @@
     log("arReady");
     gate.classList.remove("on");
     setStatus(READY_TEXT);
+    prefetchAllModels();          // 相机好了就悄悄预取 12 个场景
   });
 
   sceneEl.addEventListener("arError", (event) => {
@@ -335,6 +350,54 @@
     gateDetail.textContent = detail || "";
     gate.classList.add("on");
     setStatus("Camera failed — see message");
+  }
+
+  /* ---------- 6.5 后台预热全部模型 ----------
+     相机一就绪就按 3 路并发把 12 个 GLB 悄悄拉到内存 + 浏览器缓存，
+     扫到哪一页都直接秒出，不用等下载。 */
+  let prefetchStarted = false;
+
+  function updatePrefetchStatus(done, total) {
+    if (activeChapter) return;                 // 已经在显示某一页，别抢文案
+    if (done >= total) { setStatus(READY_TEXT); return; }
+    setStatus(`Preparing 3D scenes… ${done}/${total}`);
+  }
+
+  function prefetchAllModels() {
+    if (prefetchStarted) return;
+    prefetchStarted = true;
+    const queue = chapters.filter((c) => !c.bytes && c.model);
+    const total = queue.length;
+    let active = 0;
+    let index = 0;
+    let done = 0;
+    const MAX = 3;
+
+    function pump() {
+      while (active < MAX && index < queue.length) {
+        const chapter = queue[index++];
+        active++;
+        const url = assetUrl(`assets/models/${encodeURIComponent(chapter.model)}`);
+        fetch(url, { cache: "force-cache", priority: "low" })
+          .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`HTTP ${r.status}`))))
+          .then((buf) => {
+            chapter.bytes = buf;
+            // 预取到的模型也让加载走内存，不再重复请求
+            if (chapter.el && !chapter.ready) return;
+          })
+          .catch(() => {})
+          .then(() => {
+            active--;
+            done++;
+            updatePrefetchStatus(done, total);
+            pump();
+          });
+      }
+    }
+    if (total) {
+      setStatus(`Preparing 3D scenes… 0/${total}`);
+      pump();
+    }
   }
 
   /* ---------- 7. auto start ---------- */

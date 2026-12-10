@@ -108,5 +108,14 @@
   </div>
 
   <script src="main.js"></script>
+
+  <script>
+  // 把识别库 / 模型 / 旁白存进手机本地：第二次打开扫描几乎不用等网络
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", function () {
+      navigator.serviceWorker.register("sw.js", { scope: "./" }).catch(function () {});
+    });
+  }
+  </script>
 </body>
 </html>
