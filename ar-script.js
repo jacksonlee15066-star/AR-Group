@@ -9,6 +9,7 @@
  *    recognized pages can display immediately without blocking scanner startup.
  * 3. Every camera failure is explained on screen with a Retry button.
  * 4. ?debug=1 shows an event log for phone-side troubleshooting.
+ * 5. Active 3D models rotate continuously while displayed.
  */
 (() => {
   "use strict";
@@ -20,6 +21,10 @@
   }
 
   const DEBUG = new URLSearchParams(location.search).has("debug");
+
+  // Degrees per second around the rotation axis (change "y" to "x" or "z" if needed)
+  const ROTATION_SPEED_DPS = 25;
+  const ROTATION_AXIS = "y";
 
   /* ---------- 1. take over MindAR's auto-start ----------
      Editing the mindar-image attribute after A-Frame parsed it breaks the
@@ -70,9 +75,9 @@
       <button class="arfix-btn" type="button">Try again</button>
       <p class="arfix-detail"></p>
       <div class="arfix-tips">
-        • Open this page in Safari (iPhone) or Chrome (Android) — in-app browsers block the camera.<br />
-        • The page must be on https:// (GitHub Pages is fine).<br />
-        • First run downloads the compiled target file — keep the page open.
+- Open this page in Safari (iPhone) or Chrome (Android) — in-app browsers block the camera.<br />
+- The page must be on https:// (GitHub Pages is fine).<br />
+- First run downloads the compiled target file — keep the page open.
       </div>
     </div>`;
 
@@ -108,6 +113,33 @@
 
   function setStatus(message) {
     if (statusPill) statusPill.textContent = message;
+  }
+
+  /* ---------- 2.5 rotation component ---------- */
+  if (window.AFRAME && !AFRAME.components["spin-while-active"]) {
+    AFRAME.registerComponent("spin-while-active", {
+      schema: {
+        speed: { type: "number", default: ROTATION_SPEED_DPS },
+        axis: { type: "string", default: ROTATION_AXIS },
+        enabled: { type: "boolean", default: false }
+      },
+      tick(time, timeDelta) {
+        if (!this.data.enabled || !timeDelta) return;
+        const deltaDeg = (this.data.speed * timeDelta) / 1000;
+        const rot = this.el.getAttribute("rotation") || { x: 0, y: 0, z: 0 };
+        const ax = this.data.axis;
+        rot[ax] = ((rot[ax] || 0) + deltaDeg) % 360;
+        this.el.setAttribute("rotation", rot);
+      }
+    });
+  }
+
+  function setModelSpinning(chapter, spinning) {
+    if (!chapter || !chapter.el) return;
+    chapter.el.setAttribute("spin-while-active", `enabled: ${Boolean(spinning)}`);
+    if (!spinning) {
+      chapter.el.setAttribute("rotation", "0 0 0");
+    }
   }
 
   /* ---------- 3. chapters ---------- */
@@ -164,6 +196,7 @@
     modelEl.classList.add("chapter-model");
     modelEl.setAttribute("position", "0 0 0.01");
     modelEl.setAttribute("rotation", "0 0 0");
+    modelEl.setAttribute("spin-while-active", `speed: ${ROTATION_SPEED_DPS}; axis: ${ROTATION_AXIS}; enabled: false`);
     const s = chapter.scale * MODEL_SCALE;
     modelEl.setAttribute("scale", `${s} ${s} ${s}`);
     modelEl.setAttribute("animation-mixer", "loop: repeat");
@@ -176,11 +209,16 @@
         chapter.blobUrl = null;
       }
       resolveModelReady(modelEl);
-      if (activeChapter === chapter) setStatus(`${chapter.pageLabel} detected`);
-      else if (prefetchComplete && preloadFailures.size === 0) setStatus(ALL_SCENES_READY_TEXT);
+      if (activeChapter === chapter) {
+        setModelSpinning(chapter, true);
+        setStatus(`${chapter.pageLabel} detected`);
+      } else if (prefetchComplete && preloadFailures.size === 0) {
+        setStatus(ALL_SCENES_READY_TEXT);
+      }
     });
-    modelEl.addEventListener("model-error", (event) => {
+    modelEl.addEventListener("model-error", () => {
       chapter.ready = false;
+      setModelSpinning(chapter, false);
       log(`model failed: ${chapter.model}`);
       if (activeChapter === chapter) setStatus(`${chapter.pageLabel} detected — model failed to load`);
       rejectModelReady(new Error(`Model failed to load: ${chapter.model}`));
@@ -227,7 +265,10 @@
       const modelEl = createModelEl(chapter, chapter.blobUrl);
       chapter.el = modelEl;
       targetEl.appendChild(modelEl);
-      if (activeChapter === chapter) modelEl.setAttribute("visible", true);
+      if (activeChapter === chapter) {
+        modelEl.setAttribute("visible", true);
+        setModelSpinning(chapter, true);
+      }
       await chapter.modelReady;
       return modelEl;
     })().catch((error) => {
@@ -318,7 +359,10 @@
       log(`targetFound ${chapter.id} (${chapter.model})`);
       if (activeChapter && activeChapter !== chapter) {
         const previous = activeChapter.el;
-        if (previous) previous.setAttribute("visible", false);
+        if (previous) {
+          setModelSpinning(activeChapter, false);
+          previous.setAttribute("visible", false);
+        }
         if (audioEl) audioEl.pause();
       }
 
@@ -327,9 +371,11 @@
 
       if (chapter.el && chapter.ready) {
         chapter.el.setAttribute("visible", true);
+        setModelSpinning(chapter, true);
         setStatus(`${chapter.pageLabel} detected`);
       } else if (chapter.el) {
         chapter.el.setAttribute("visible", true);
+        setModelSpinning(chapter, true);
         setStatus(`Loading ${chapter.title}…`);
       } else {
         setStatus(`Loading ${chapter.title}…`);
@@ -341,7 +387,10 @@
 
     targetEl.addEventListener("targetLost", () => {
       log(`targetLost ${chapter.id}`);
-      if (chapter.el) chapter.el.setAttribute("visible", false);
+      if (chapter.el) {
+        setModelSpinning(chapter, false);
+        chapter.el.setAttribute("visible", false);
+      }
       if (activeChapter === chapter) {
         activeChapter = null;
         if (audioEl) audioEl.pause();
@@ -358,7 +407,7 @@
     log("arReady");
     gate.classList.remove("on");
     setStatus(READY_TEXT);
-    prefetchAllModels();          // 相机好了就悄悄预取 12 个场景
+    prefetchAllModels();
   });
 
   sceneEl.addEventListener("arError", (event) => {
