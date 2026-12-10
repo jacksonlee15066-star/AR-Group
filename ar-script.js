@@ -117,13 +117,11 @@
   /* ---------- 3. chapters ---------- */
   const READY_TEXT = "Point the camera at a story page";
 
-  // 全局模型尺寸倍率（在每页自己的 scale 之上再乘一次）
-  // 1   = 每页原本调好的大小（默认）
-  // 0.45= 之前那个偏小的版本
-  // 想临时试大小：网址后面加 ?scale=1.6（不用改代码、不用重新上传）
+  // Global size multiplier applied on top of each chapter's calibrated scale.
+  // Use ?scale=1.6 in the URL to temporarily override it.
   const MODEL_SCALE = (() => {
     const v = parseFloat(new URLSearchParams(location.search).get("scale"));
-    return isFinite(v) && v > 0 ? v : 1;
+    return isFinite(v) && v > 0 ? v : 0.5;
   })();
 
   const chapters = [
@@ -170,8 +168,16 @@
       if (activeChapter === chapter) setStatus(`${chapter.pageLabel} detected`);
     });
     modelEl.addEventListener("model-error", () => {
+      chapter.ready = false;
+      chapter.loading = null;
+      if (chapter.el === modelEl) chapter.el = null;
       log(`model failed: ${chapter.model}`);
       if (activeChapter === chapter) setStatus(`${chapter.pageLabel} detected — model failed to load`);
+      modelEl.remove();
+      if (chapter.blobUrl) {
+        URL.revokeObjectURL(chapter.blobUrl);
+        chapter.blobUrl = null;
+      }
     });
     modelEl.setAttribute("src", src);
     modelEl.setAttribute("visible", false);
@@ -188,7 +194,8 @@
     chapter.loading = (async () => {
       if (chapter.bytes) {
         log(`model from cache: ${chapter.model}`);
-        const modelEl = createModelEl(chapter, URL.createObjectURL(new Blob([chapter.bytes], { type: "model/gltf-binary" })));
+        chapter.blobUrl = URL.createObjectURL(new Blob([chapter.bytes], { type: "model/gltf-binary" }));
+        const modelEl = createModelEl(chapter, chapter.blobUrl);
         chapter.el = modelEl;
         targetEl.appendChild(modelEl);
         if (activeChapter === chapter) modelEl.setAttribute("visible", true);
