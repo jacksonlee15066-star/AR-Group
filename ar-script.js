@@ -121,18 +121,18 @@
   })();
 
   const chapters = [
-    { number: 1, page: 2, targetIndex: 0, model: "Scene 1.glb", scale: 0.8 },
-    { number: 2, page: 3, targetIndex: 1, model: "Scene 2.glb", scale: 0.8 },
+    { number: 1, page: 2, targetIndex: 0, model: "Scene 1.glb", scale: 0.1 },
+    { number: 2, page: 3, targetIndex: 1, model: "Scene 2.glb", scale: 0.1 },
     { number: 3, page: 4, targetIndex: 2, model: "Scene3.glb", scale: 0.2 },
     { number: 4, page: 5, targetIndex: 3, model: "Scene 4.glb", scale: 0.2 },
     { number: 5, page: 6, targetIndex: 4, model: "scene5.glb", scale: 0.2 },
     { number: 6, page: 7, targetIndex: 5, model: "Scene 6.glb", scale: 0.2 },
-    { number: 7, page: 8, targetIndex: 6, model: "scene7.glb", scale: 0.2 },
-    { number: 8, page: 9, targetIndex: 7, model: "scene8.glb", scale: 0.2 },
-    { number: 9, page: 10, targetIndex: 8, model: "scene9.glb", scale: 0.2 },
-    { number: 10, page: 11, targetIndex: 9, model: "Scene 10.glb", scale: 0.2 },
-    { number: 11, page: 12, targetIndex: 10, model: "scene 11.glb", scale: 0.2 },
-    { number: 12, page: 13, targetIndex: 11, model: "scene 12.glb", scale: 0.2 }
+    { number: 7, page: 8, targetIndex: 6, model: "scene7.glb", scale: 0.05 },
+    { number: 8, page: 9, targetIndex: 7, model: "scene8.glb", scale: 0.05 },
+    { number: 9, page: 10, targetIndex: 8, model: "scene9.glb", scale: 0.05 },
+    { number: 10, page: 11, targetIndex: 9, model: "Scene 10.glb", scale: 0.05 },
+    { number: 11, page: 12, targetIndex: 10, model: "scene 11.glb", scale: 0.08 },
+    { number: 12, page: 13, targetIndex: 11, model: "scene 12.glb", scale: 0.05 }
   ].map((chapter) => ({
     ...chapter,
     id: `target-${chapter.targetIndex}`,
