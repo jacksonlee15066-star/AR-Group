@@ -5,12 +5,8 @@
  *
  * Behaviour:
  * 1. The camera opens BY ITSELF as soon as this page loads — no extra button.
- *    (MindAR's own auto-start is replaced by a version that first asks for the
- *    camera permission, so a denial produces a readable message instead of a
- *    silent black screen.)
- * 2. 3D models are downloaded only for the page that was actually recognised,
- *    with a live percentage in the status pill. The old code queued all 12 GLB
- *    files (~214 MB) the moment the camera came up, which froze/killed the tab.
+ * 2. All 12 models are loaded in the background after the camera is ready, so
+ *    recognized pages can display immediately without blocking scanner startup.
  * 3. Every camera failure is explained on screen with a Retry button.
  * 4. ?debug=1 shows an event log for phone-side troubleshooting.
  */
@@ -76,7 +72,7 @@
       <div class="arfix-tips">
         • Open this page in Safari (iPhone) or Chrome (Android) — in-app browsers block the camera.<br />
         • The page must be on https:// (GitHub Pages is fine).<br />
-        • First run downloads a 9.8&nbsp;MB target file — keep the page open.
+        • First run downloads the compiled target file — keep the page open.
       </div>
     </div>`;
 
@@ -116,27 +112,27 @@
 
   /* ---------- 3. chapters ---------- */
   const READY_TEXT = "Point the camera at a story page";
+  const ALL_SCENES_READY_TEXT = "All 12 scenes ready — point at a story page";
 
-  // Global size multiplier applied on top of each chapter's calibrated scale.
-  // Use ?scale=1.6 in the URL to temporarily override it.
+  // Use ?scale=1.6 in the URL to temporarily multiply all model sizes.
   const MODEL_SCALE = (() => {
     const v = parseFloat(new URLSearchParams(location.search).get("scale"));
-    return isFinite(v) && v > 0 ? v : 0.5;
+    return isFinite(v) && v > 0 ? v : 1;
   })();
 
   const chapters = [
-    { number: 1, page: 2, targetIndex: 0, model: "Scene 1.glb", scale: 0.0011 },
-    { number: 2, page: 3, targetIndex: 1, model: "Scene 2.glb", scale: 0.001 },
-    { number: 3, page: 4, targetIndex: 2, model: "Scene3.glb", scale: 0.0065 },
-    { number: 4, page: 5, targetIndex: 3, model: "Scene 4.glb", scale: 0.009 },
-    { number: 5, page: 6, targetIndex: 4, model: "scene5.glb", scale: 0.00075 },
-    { number: 6, page: 7, targetIndex: 5, model: "Scene 6.glb", scale: 0.008 },
-    { number: 7, page: 8, targetIndex: 6, model: "scene7.glb", scale: 0.00075 },
-    { number: 8, page: 9, targetIndex: 7, model: "scene8.glb", scale: 0.00075 },
-    { number: 9, page: 10, targetIndex: 8, model: "scene9.glb", scale: 0.00075 },
-    { number: 10, page: 11, targetIndex: 11, model: "Scene 10.glb", scale: 0.00011 },
-    { number: 11, page: 12, targetIndex: 9, model: "scene 11.glb", scale: 0.00011 },
-    { number: 12, page: 13, targetIndex: 10, model: "scene 12.glb", scale: 0.008 }
+    { number: 1, page: 2, targetIndex: 0, model: "Scene 1.glb", scale: 0.8 },
+    { number: 2, page: 3, targetIndex: 1, model: "Scene 2.glb", scale: 0.8 },
+    { number: 3, page: 4, targetIndex: 2, model: "Scene3.glb", scale: 0.2 },
+    { number: 4, page: 5, targetIndex: 3, model: "Scene 4.glb", scale: 0.2 },
+    { number: 5, page: 6, targetIndex: 4, model: "scene5.glb", scale: 0.2 },
+    { number: 6, page: 7, targetIndex: 5, model: "Scene 6.glb", scale: 0.2 },
+    { number: 7, page: 8, targetIndex: 6, model: "scene7.glb", scale: 0.2 },
+    { number: 8, page: 9, targetIndex: 7, model: "scene8.glb", scale: 0.2 },
+    { number: 9, page: 10, targetIndex: 8, model: "scene9.glb", scale: 0.2 },
+    { number: 10, page: 11, targetIndex: 9, model: "Scene 10.glb", scale: 0.2 },
+    { number: 11, page: 12, targetIndex: 10, model: "scene 11.glb", scale: 0.2 },
+    { number: 12, page: 13, targetIndex: 11, model: "scene 12.glb", scale: 0.2 }
   ].map((chapter) => ({
     ...chapter,
     id: `target-${chapter.targetIndex}`,
@@ -146,16 +142,25 @@
 
   let currentLang = "en";
   let activeChapter = null;
+  let audioRequestId = 0;
   let arReady = false;
   let watchdog = null;
+  let prefetchComplete = false;
+  const preloadFailures = new Set();
 
   function assetUrl(relative) {
     return new URL(relative, location.href).href;
   }
 
-  /* ---------- 4. on-demand model loading with progress ---------- */
+  /* ---------- 4. model loading and background preparation ---------- */
   function createModelEl(chapter, src) {
     const modelEl = document.createElement("a-gltf-model");
+    let resolveModelReady;
+    let rejectModelReady;
+    chapter.modelReady = new Promise((resolve, reject) => {
+      resolveModelReady = resolve;
+      rejectModelReady = reject;
+    });
     modelEl.classList.add("chapter-model");
     modelEl.setAttribute("position", "0 0 0.01");
     modelEl.setAttribute("rotation", "0 0 0");
@@ -165,19 +170,20 @@
     modelEl.addEventListener("model-loaded", () => {
       chapter.ready = true;
       log(`model loaded: ${chapter.model}`);
-      if (activeChapter === chapter) setStatus(`${chapter.pageLabel} detected`);
-    });
-    modelEl.addEventListener("model-error", () => {
-      chapter.ready = false;
-      chapter.loading = null;
-      if (chapter.el === modelEl) chapter.el = null;
-      log(`model failed: ${chapter.model}`);
-      if (activeChapter === chapter) setStatus(`${chapter.pageLabel} detected — model failed to load`);
-      modelEl.remove();
+      preloadFailures.delete(chapter.model);
       if (chapter.blobUrl) {
         URL.revokeObjectURL(chapter.blobUrl);
         chapter.blobUrl = null;
       }
+      resolveModelReady(modelEl);
+      if (activeChapter === chapter) setStatus(`${chapter.pageLabel} detected`);
+      else if (prefetchComplete && preloadFailures.size === 0) setStatus(ALL_SCENES_READY_TEXT);
+    });
+    modelEl.addEventListener("model-error", (event) => {
+      chapter.ready = false;
+      log(`model failed: ${chapter.model}`);
+      if (activeChapter === chapter) setStatus(`${chapter.pageLabel} detected — model failed to load`);
+      rejectModelReady(new Error(`Model failed to load: ${chapter.model}`));
     });
     modelEl.setAttribute("src", src);
     modelEl.setAttribute("visible", false);
@@ -192,16 +198,6 @@
     if (!targetEl) return null;
 
     chapter.loading = (async () => {
-      if (chapter.bytes) {
-        log(`model from cache: ${chapter.model}`);
-        chapter.blobUrl = URL.createObjectURL(new Blob([chapter.bytes], { type: "model/gltf-binary" }));
-        const modelEl = createModelEl(chapter, chapter.blobUrl);
-        chapter.el = modelEl;
-        targetEl.appendChild(modelEl);
-        if (activeChapter === chapter) modelEl.setAttribute("visible", true);
-        return modelEl;
-      }
-
       log(`model request: ${chapter.model}`);
       const response = await fetch(url, { cache: "force-cache" });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -232,9 +228,19 @@
       chapter.el = modelEl;
       targetEl.appendChild(modelEl);
       if (activeChapter === chapter) modelEl.setAttribute("visible", true);
+      await chapter.modelReady;
       return modelEl;
     })().catch((error) => {
       chapter.loading = null;
+      chapter.ready = false;
+      if (chapter.el) {
+        chapter.el.remove();
+        chapter.el = null;
+      }
+      if (chapter.blobUrl) {
+        URL.revokeObjectURL(chapter.blobUrl);
+        chapter.blobUrl = null;
+      }
       log(`model error: ${chapter.model} ${error.message}`);
       if (activeChapter === chapter) setStatus(`${chapter.pageLabel} detected — model failed to load`);
       return null;
@@ -246,14 +252,15 @@
   /* ---------- 5. narration ---------- */
   function stopAudio() {
     if (!audioEl) return;
+    audioRequestId++;
     audioEl.pause();
     audioEl.removeAttribute("src");
     audioEl.load();
   }
 
   function chapterAudioUrl(chapter, lang) {
-    if (lang === "iba") return null;
-    const suffix = lang === "ms" ? "M" : "E";
+    const suffix = { en: "E", ms: "M", iba: "I" }[lang];
+    if (!suffix) return null;
     return assetUrl(`assets/audio/${encodeURIComponent(`CERITA SCENE ${chapter.number} (${suffix}).mp3`)}`);
   }
 
@@ -262,18 +269,32 @@
     const src = chapterAudioUrl(chapter, currentLang);
     if (!src) {
       stopAudio();
-      setStatus(`${chapter.pageLabel} detected — Iban narration is not available yet`);
+      setStatus(`${chapter.pageLabel} detected — narration is not available`);
       return;
     }
+    const requestId = ++audioRequestId;
+    const requestedLang = currentLang;
     audioEl.pause();
     audioEl.src = src;
     audioEl.currentTime = 0;
     audioEl.play().catch((error) => {
+      if (requestId !== audioRequestId || activeChapter !== chapter || currentLang !== requestedLang) return;
       // iOS blocks audio until the user has touched the screen once.
       if (error.name === "NotAllowedError") {
         log("narration blocked by autoplay policy");
         setStatus(`${chapter.pageLabel} detected — tap the screen to hear the story`);
+      } else {
+        log(`narration failed: ${error.message}`);
+        setStatus(`${chapter.pageLabel} detected — narration failed to play`);
       }
+    });
+  }
+
+  if (audioEl) {
+    audioEl.addEventListener("error", () => {
+      if (!activeChapter || !audioEl.currentSrc) return;
+      log(`narration failed to load: ${audioEl.currentSrc}`);
+      setStatus(`${activeChapter.pageLabel} detected — ${currentLang} narration failed to load`);
     });
   }
 
@@ -324,7 +345,9 @@
       if (activeChapter === chapter) {
         activeChapter = null;
         if (audioEl) audioEl.pause();
-        setStatus(READY_TEXT);
+        setStatus(prefetchComplete
+          ? (preloadFailures.size ? `${preloadFailures.size} scene(s) need loading — check connection` : ALL_SCENES_READY_TEXT)
+          : READY_TEXT);
       }
     });
   });
@@ -340,17 +363,14 @@
 
   sceneEl.addEventListener("arError", (event) => {
     clearTimeout(watchdog);
-    let detail = "unknown";
-    try {
-      if (event && event.detail && event.detail.error) {
-        const err = event.detail.error;
-        detail = `${err.name || "Error"}: ${err.message || ""}`;
-      } else if (event && event.detail) {
-        detail = JSON.stringify(event.detail);
-      }
-    } catch (error) {
-      detail = "unknown";
-    }
+    const error = event && event.detail && event.detail.error;
+    const detail = typeof error === "string"
+      ? error
+      : error && error.message
+        ? `${error.name || "Error"}: ${error.message}`
+        : event && event.detail
+          ? String(event.detail)
+          : "unknown";
     log(`arError ${detail}`);
     showFailure("The AR engine could not start the camera.", detail);
   });
@@ -364,51 +384,48 @@
     setStatus("Camera failed — see message");
   }
 
-  /* ---------- 6.5 后台预热全部模型 ----------
-     相机一就绪就按 3 路并发把 12 个 GLB 悄悄拉到内存 + 浏览器缓存，
-     扫到哪一页都直接秒出，不用等下载。 */
+  /* ---------- 6.5 prepare every model after the camera is ready ---------- */
   let prefetchStarted = false;
 
   function updatePrefetchStatus(done, total) {
-    if (activeChapter) return;                 // 已经在显示某一页，别抢文案
-    if (done >= total) { setStatus(READY_TEXT); return; }
+    if (activeChapter) return;
+    if (done >= total) {
+      prefetchComplete = true;
+      setStatus(preloadFailures.size
+        ? `${preloadFailures.size} scene(s) failed to preload — scan to retry`
+        : ALL_SCENES_READY_TEXT);
+      return;
+    }
     setStatus(`Preparing 3D scenes… ${done}/${total}`);
   }
 
   function prefetchAllModels() {
     if (prefetchStarted) return;
     prefetchStarted = true;
-    const queue = chapters.filter((c) => !c.bytes && c.model);
+    const queue = chapters.slice();
     const total = queue.length;
-    let active = 0;
     let index = 0;
     let done = 0;
-    const MAX = 3;
+    const MAX_CONCURRENT_LOADS = 2;
 
-    function pump() {
-      while (active < MAX && index < queue.length) {
+    async function loadNextModel() {
+      while (index < queue.length) {
         const chapter = queue[index++];
-        active++;
-        const url = assetUrl(`assets/models/${encodeURIComponent(chapter.model)}`);
-        fetch(url, { cache: "force-cache", priority: "low" })
-          .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`HTTP ${r.status}`))))
-          .then((buf) => {
-            chapter.bytes = buf;
-            // 预取到的模型也让加载走内存，不再重复请求
-            if (chapter.el && !chapter.ready) return;
-          })
-          .catch(() => {})
-          .then(() => {
-            active--;
-            done++;
-            updatePrefetchStatus(done, total);
-            pump();
-          });
+        const model = await loadModel(chapter);
+        if (!model) preloadFailures.add(chapter.model);
+        done++;
+        updatePrefetchStatus(done, total);
       }
     }
+
     if (total) {
       setStatus(`Preparing 3D scenes… 0/${total}`);
-      pump();
+      const workers = Math.min(MAX_CONCURRENT_LOADS, total);
+      Promise.all(Array.from({ length: workers }, () => loadNextModel()))
+        .catch((error) => {
+          log(`model preparation failed: ${error.message}`);
+          setStatus("Some 3D scenes could not be prepared — scan to retry");
+        });
     }
   }
 
@@ -424,27 +441,9 @@
     return problems;
   }
 
-  function explainCameraError(error) {
-    const name = (error && error.name) || "Error";
-    switch (name) {
-      case "NotAllowedError":
-      case "SecurityError":
-        return "Camera permission was denied.\niPhone: Settings → Safari → Camera → Allow, then reload.\nAndroid: tap the lock icon in the address bar → Permissions → Camera → Allow.";
-      case "NotFoundError":
-      case "OverconstrainedError":
-        return "No usable camera was found on this device.";
-      case "NotReadableError":
-        return "The camera is in use by another app. Close Camera / WhatsApp / Instagram and try again.";
-      case "AbortError":
-        return "The system interrupted the camera. Reload the page and try again.";
-      default:
-        return `${name}: ${(error && error.message) || "unknown camera error"}`;
-    }
-  }
-
   let started = false;
 
-  async function startScanner() {
+  function startScanner() {
     if (started) return;
     started = true;
 
@@ -457,23 +456,6 @@
 
     setStatus("Opening camera…");
 
-    // Ask for the camera ourselves first: this is what turns a silent black
-    // screen into a readable message, and it pre-grants the permission MindAR
-    // is about to need.
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: false,
-        video: { facingMode: { ideal: "environment" } }
-      });
-      stream.getTracks().forEach((track) => track.stop());
-      log("permission granted");
-    } catch (error) {
-      started = false;
-      log(`getUserMedia failed: ${error.name}`);
-      showFailure("Camera access was blocked.", explainCameraError(error));
-      return;
-    }
-
     if (!startArReal) {
       const system = sceneEl.systems && sceneEl.systems["mindar-image-system"];
       if (system && typeof system.start === "function") startArReal = system.start.bind(system);
@@ -484,13 +466,19 @@
       return;
     }
 
-    setStatus("Starting scanner…");
-    startArReal();
+    try {
+      startArReal();
+    } catch (error) {
+      started = false;
+      log(`scanner start failed: ${error.message}`);
+      showFailure("The AR engine could not start the camera.", error.message);
+      return;
+    }
 
     clearTimeout(watchdog);
     watchdog = setTimeout(() => {
       if (!arReady) {
-        setStatus("Still starting — the 9.8 MB target file is downloading");
+        setStatus("Still starting — waiting for the target file and camera");
         log("watchdog: arReady not fired after 25s");
       }
     }, 25000);

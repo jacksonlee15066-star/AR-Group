@@ -5,9 +5,22 @@
 //  想强制所有手机重新下载：把 CACHE 的版本号 +1。
 // ============================================================
 
-const CACHE = "argroup-ar-v1";
+const CACHE = "argroup-ar-v2";
 
-const CORE = ["./", "./index.html", "./ar.html", "./main.js", "./ar-script.js", "./style.css", "./ar-style.css"];
+const CORE = [
+  "./",
+  "./index.html",
+  "./ar.html",
+  "./main.js",
+  "./ar-script.js",
+  "./style.css",
+  "./ar-style.css",
+  "./aframe-extras.min.js",
+  "./mindar-image-aframe.prod.js",
+  "./draco_decoder.js",
+  "./draco_decoder.wasm",
+  "./draco_wasm_wrapper.js"
+];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(
