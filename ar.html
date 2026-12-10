@@ -10,8 +10,6 @@
   <link rel="stylesheet" href="ar-style.css" />
 </head>
 <body>
-
-  <!-- Top HUD Bar -->
   <div class="ar-topbar">
     <a href="index.html" class="back-btn">&larr; Home</a>
 
@@ -24,28 +22,33 @@
     <div id="status-pill" class="status-pill">Starting scanner…</div>
   </div>
 
-  <!-- Bottom Chapter Info Card -->
-  <div id="info-card" class="info-card hidden">
-    <div class="info-header">
-      <h3 id="chapter-title">Chapter Title</h3>
-      <button type="button" id="replay-btn" class="replay-btn">Replay</button>
-    </div>
-    <p id="chapter-desc">Chapter story description appears here.</p>
-  </div>
+  <audio id="narration-audio" preload="auto" loop></audio>
 
-  <!-- Shared Narration Audio Element -->
-  <audio id="narration-audio" preload="none"></audio>
-
-  <!-- MindAR + A-Frame Scene -->
   <a-scene
-    mindar-image="imageTargetSrc: ./scene%201.mind; maxTrack: 1; filterMinCF: 0.0001; filterBeta: 0.001; warmupTolerance: 5; missTolerance: 5;"
+    mindar-image="imageTargetSrc: ./assets/targets/scenes.mind; maxTrack: 1; filterMinCF: 0.0001; filterBeta: 0.001; warmupTolerance: 5; missTolerance: 5;"
     gltf-model="meshoptDecoderPath: https://cdn.jsdelivr.net/npm/meshoptimizer@0.22.0/meshopt_decoder.js"
     color-space="sRGB"
     renderer="colorManagement: true, physicallyCorrectLights"
     vr-mode-ui="enabled: false"
     device-orientation-permission-ui="enabled: false"
   >
+    <a-assets timeout="120000">
+      <a-asset-item id="scene-1-model" src="./assets/models/Scene%201.glb"></a-asset-item>
+      <a-asset-item id="scene-2-model" src="./assets/models/Scene%202.glb"></a-asset-item>
+      <a-asset-item id="scene-3-model" src="./assets/models/Scene3.glb"></a-asset-item>
+      <a-asset-item id="scene-4-model" src="./assets/models/Scene%204.glb"></a-asset-item>
+      <a-asset-item id="scene-5-model" src="./assets/models/scene5.glb"></a-asset-item>
+      <a-asset-item id="scene-6-model" src="./assets/models/Scene%206.glb"></a-asset-item>
+      <a-asset-item id="scene-7-model" src="./assets/models/scene7.glb"></a-asset-item>
+      <a-asset-item id="scene-8-model" src="./assets/models/scene8.glb"></a-asset-item>
+      <a-asset-item id="scene-9-model" src="./assets/models/scene9.glb"></a-asset-item>
+      <a-asset-item id="scene-10-model" src="./assets/models/Scene%2010.glb"></a-asset-item>
+      <a-asset-item id="scene-11-model" src="./assets/models/scene%2011.glb"></a-asset-item>
+      <a-asset-item id="scene-12-model" src="./assets/models/scene%2012.glb"></a-asset-item>
+    </a-assets>
+
     <a-camera position="0 0 0" look-controls="enabled: false"></a-camera>
+    <a-entity id="model-cache" visible="false"></a-entity>
 
     <a-entity id="target-0" mindar-image-target="targetIndex: 0"></a-entity>
     <a-entity id="target-1" mindar-image-target="targetIndex: 1"></a-entity>
@@ -58,6 +61,7 @@
     <a-entity id="target-8" mindar-image-target="targetIndex: 8"></a-entity>
     <a-entity id="target-9" mindar-image-target="targetIndex: 9"></a-entity>
     <a-entity id="target-10" mindar-image-target="targetIndex: 10"></a-entity>
+    <a-entity id="target-11" mindar-image-target="targetIndex: 11"></a-entity>
   </a-scene>
 
   <script src="ar-script.js"></script>

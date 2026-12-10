@@ -285,16 +285,6 @@ section {
   overflow: hidden;
 }
 
-.modal-story-text {
-  color: #e2e8f0;
-  font-size: 1.2rem;
-  line-height: 1.85;
-  text-align: justify;
-  text-justify: inter-word;
-  margin-bottom: 1rem;
-  white-space: pre-line;
-}
-
 /* Preview & Read Modal */
 .reader-modal {
   position: fixed;

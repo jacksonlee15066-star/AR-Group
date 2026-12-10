@@ -1,3 +1,3 @@
-/*.glb
-/scene*.mind
-!/scene 1.mind
+/source-models/
+/assets/targets/scene 1.mind
+/assets/targets/scene 10.mind

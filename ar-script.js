@@ -1,54 +1,64 @@
 document.addEventListener("DOMContentLoaded", () => {
   const statusPill = document.getElementById("status-pill");
-  const infoCard = document.getElementById("info-card");
-  const chapterTitle = document.getElementById("chapter-title");
-  const chapterDesc = document.getElementById("chapter-desc");
-  const replayBtn = document.getElementById("replay-btn");
   const langButtons = document.querySelectorAll(".lang-btn");
   const audioEl = document.getElementById("narration-audio");
   const sceneEl = document.querySelector("a-scene");
+  const modelCache = document.getElementById("model-cache");
 
   let currentLang = "en";
   let activeChapter = null;
+  let cameraReady = false;
+  let loadedModelCount = 0;
+  let failedChapter = null;
 
   const chapters = [
-    { number: 1, page: 2, model: "Scene 1.glb", scale: 0.0011 },
-    { number: 2, page: 3, model: "Scene 2.glb", scale: 0.001 },
-    { number: 3, page: 4, model: "Scene3.glb", scale: 0.13 },
-    { number: 4, page: 5, model: "Scene 4.glb", scale: 0.18 },
-    { number: 5, page: 6, model: "scene5.glb", scale: 0.015 },
-    { number: 6, page: 7, model: "Scene 6.glb", scale: 0.16 },
-    { number: 7, page: 8, model: "scene7.glb", scale: 0.015 },
-    { number: 8, page: 9, model: "scene8.glb", scale: 0.015 },
-    { number: 9, page: 10, model: "scene9.glb", scale: 0.015 },
-    { number: 11, page: 11, model: "scene 11.glb", scale: 0.0022 },
-    { number: 12, page: 12, model: "scene 12.glb", scale: 0.16 }
-  ].map((chapter, index) => ({
+    { number: 1, page: 2, targetIndex: 0, scale: 0.0011 },
+    { number: 2, page: 3, targetIndex: 1, scale: 0.001 },
+    { number: 3, page: 4, targetIndex: 2, scale: 0.0065 },
+    { number: 4, page: 5, targetIndex: 3, scale: 0.009 },
+    { number: 5, page: 6, targetIndex: 4, scale: 0.00075 },
+    { number: 6, page: 7, targetIndex: 5, scale: 0.008 },
+    { number: 7, page: 8, targetIndex: 6, scale: 0.00075 },
+    { number: 8, page: 9, targetIndex: 7, scale: 0.00075 },
+    { number: 9, page: 10, targetIndex: 8, scale: 0.00075 },
+    { number: 10, page: 11, targetIndex: 11, scale: 0.00011 },
+    { number: 11, page: 12, targetIndex: 9, scale: 0.00011 },
+    { number: 12, page: 13, targetIndex: 10, scale: 0.008 }
+  ].map((chapter) => ({
     ...chapter,
-    id: `target-${index}`,
+    id: `target-${chapter.targetIndex}`,
+    assetId: `scene-${chapter.number}-model`,
     status: `Page ${String(chapter.page).padStart(2, "0")} detected`,
     title: `Scene ${chapter.number}`,
     audio: {
-      en: `./CERITA%20SCENE%20${chapter.number}%20%28E%29.mp3`,
-      ms: `./CERITA%20SCENE%20${chapter.number}%20%28M%29.mp3`
+      en: `./assets/audio/CERITA%20SCENE%20${chapter.number}%20%28E%29.mp3`,
+      ms: `./assets/audio/CERITA%20SCENE%20${chapter.number}%20%28M%29.mp3`
     }
   }));
+  const models = new Map();
 
   function setStatus(message) {
     statusPill.textContent = message;
+  }
+
+  function updateReadyStatus() {
+    if (activeChapter) return;
+
+    if (failedChapter) {
+      setStatus(`Could not load the model for ${failedChapter.title}`);
+    } else if (cameraReady && loadedModelCount === chapters.length) {
+      setStatus("Ready — scan a story target");
+    } else if (cameraReady) {
+      setStatus(`Preparing models ${loadedModelCount}/${chapters.length}`);
+    } else {
+      setStatus("Starting camera and preparing models");
+    }
   }
 
   function stopAudio() {
     audioEl.pause();
     audioEl.removeAttribute("src");
     audioEl.load();
-  }
-
-  function renderChapterInfo(chapter) {
-    chapterTitle.textContent = chapter.title;
-    chapterDesc.textContent = currentLang === "iba"
-      ? "The model is available. Iban narration will be added when the audio is ready."
-      : `${currentLang === "en" ? "English" : "Malay"} narration for ${chapter.title}.`;
   }
 
   function playChapterAudio(chapter) {
@@ -78,7 +88,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (activeChapter !== chapter || currentLang !== requestedLang) return;
 
       if (error.name === "NotAllowedError") {
-        setStatus("Tap Replay to start narration");
+        setStatus("Tap the scanned target again to start narration");
       } else {
         setStatus(`Could not play narration for ${chapter.title}`);
         console.error("Narration playback failed:", error);
@@ -88,29 +98,58 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function showChapterModel(chapter) {
     const targetEl = document.getElementById(chapter.id);
-    if (targetEl.querySelector(".chapter-model")) return;
+    const modelEl = models.get(chapter.number);
+    if (!modelEl || !modelEl.hasLoaded) return false;
+    if (modelEl.parentElement !== targetEl) targetEl.appendChild(modelEl);
 
-    const modelEl = document.createElement("a-gltf-model");
-    modelEl.classList.add("chapter-model");
-    modelEl.setAttribute("src", `./optimized-models/${encodeURIComponent(chapter.model)}`);
-    modelEl.setAttribute("position", "0 0 0.1");
-    modelEl.setAttribute("rotation", "0 0 0");
-    modelEl.setAttribute("scale", `${chapter.scale} ${chapter.scale} ${chapter.scale}`);
-    modelEl.setAttribute("animation-mixer", "loop: repeat");
-    modelEl.addEventListener("model-error", (event) => {
-      if (activeChapter === chapter) {
-        setStatus(`Could not load the model for ${chapter.title}`);
-      }
-      console.error(`Model loading failed for ${chapter.title}:`, event.detail);
-    });
-    targetEl.appendChild(modelEl);
+    modelEl.setAttribute("visible", true);
+    return true;
   }
 
   function hideChapterModel(chapter) {
-    const targetEl = document.getElementById(chapter.id);
-    const modelEl = targetEl.querySelector(".chapter-model");
-    if (modelEl) modelEl.remove();
+    const modelEl = models.get(chapter.number);
+    if (!modelEl || modelEl.parentElement === modelCache) return;
+
+    modelEl.setAttribute("visible", false);
+    modelCache.appendChild(modelEl);
   }
+
+  function preloadChapterModel(chapter) {
+    const modelEl = document.createElement("a-gltf-model");
+    modelEl.classList.add("chapter-model");
+    modelEl.setAttribute("src", `#${chapter.assetId}`);
+    modelEl.setAttribute("position", "0 0 0.01");
+    modelEl.setAttribute("rotation", "0 0 0");
+    modelEl.setAttribute("scale", `${chapter.scale} ${chapter.scale} ${chapter.scale}`);
+    modelEl.setAttribute("visible", false);
+    modelEl.setAttribute("animation-mixer", "loop: repeat");
+    models.set(chapter.number, modelEl);
+
+    modelEl.addEventListener("model-loaded", () => {
+      modelEl.hasLoaded = true;
+      loadedModelCount += 1;
+      updateReadyStatus();
+      if (activeChapter === chapter && showChapterModel(chapter)) {
+        setStatus(currentLang === "iba"
+          ? `${chapter.status} — Iban narration is not available yet`
+          : chapter.status);
+      }
+    });
+    modelEl.addEventListener("model-error", (event) => {
+      failedChapter = chapter;
+      if (activeChapter === chapter) {
+        setStatus(`Could not load the model for ${chapter.title}`);
+      } else {
+        updateReadyStatus();
+      }
+      console.error(`Model loading failed for ${chapter.title}:`, event.detail);
+    });
+
+    modelCache.appendChild(modelEl);
+  }
+
+  audioEl.loop = true;
+  audioEl.preload = "auto";
 
   langButtons.forEach((button) => {
     button.addEventListener("click", () => {
@@ -118,14 +157,9 @@ document.addEventListener("DOMContentLoaded", () => {
       langButtons.forEach((item) => item.classList.toggle("active", item === button));
 
       if (activeChapter) {
-        renderChapterInfo(activeChapter);
         playChapterAudio(activeChapter);
       }
     });
-  });
-
-  replayBtn.addEventListener("click", () => {
-    if (activeChapter) playChapterAudio(activeChapter);
   });
 
   audioEl.addEventListener("error", () => {
@@ -136,51 +170,49 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   chapters.forEach((chapter) => {
-    const targetEl = document.getElementById(chapter.id);
-    if (!targetEl) return;
+    preloadChapterModel(chapter);
 
+    const targetEl = document.getElementById(chapter.id);
     targetEl.addEventListener("targetFound", () => {
-      if (activeChapter && activeChapter !== chapter) {
-        stopAudio();
-        hideChapterModel(activeChapter);
+      if (activeChapter !== chapter) {
+        if (activeChapter) {
+          stopAudio();
+          hideChapterModel(activeChapter);
+        }
+
+        activeChapter = chapter;
+        playChapterAudio(chapter);
       }
 
-      activeChapter = chapter;
       setStatus(chapter.status);
-      renderChapterInfo(chapter);
-      infoCard.classList.remove("hidden");
-      showChapterModel(chapter);
-      playChapterAudio(chapter);
+      if (!showChapterModel(chapter)) setStatus(`Preparing ${chapter.title}...`);
     });
 
     targetEl.addEventListener("targetLost", () => {
-      if (activeChapter !== chapter) return;
-
-      activeChapter = null;
-      setStatus("Scan a story page (2–12)");
-      infoCard.classList.add("hidden");
-      stopAudio();
-      hideChapterModel(chapter);
+      if (activeChapter === chapter) {
+        hideChapterModel(chapter);
+      }
     });
   });
 
   sceneEl.addEventListener("arReady", () => {
-    setStatus("Camera ready — scan a story page (2–12)");
+    cameraReady = true;
+    updateReadyStatus();
   });
 
   sceneEl.addEventListener("arError", (event) => {
-    setStatus("Scanner failed to start. Check camera access and scene 1.mind.");
+    setStatus("Scanner failed to start. Check camera access and the target file.");
     console.error("MindAR failed to start:", event.detail);
   });
 
   window.addEventListener("unhandledrejection", (event) => {
     const error = event.reason;
     if (error instanceof TypeError && error.message === "Failed to fetch") {
-      setStatus("Could not load scene 1.mind. Ensure it is published with the site.");
-      console.error("MindAR could not fetch scene 1.mind:", error);
+      setStatus("Could not load a scanner asset. Ensure all project assets are published.");
+      console.error("Scanner asset fetch failed:", error);
     } else if (error instanceof RangeError) {
-      setStatus("The scene 1.mind file is invalid or incomplete.");
-      console.error("MindAR could not decode scene 1.mind:", error);
+      setStatus("A scanner asset is invalid or incomplete.");
+      console.error("Scanner asset could not be decoded:", error);
     } else if (error && error.name === "NotAllowedError") {
       setStatus("Camera access was denied. Allow camera permission and reload.");
       console.error("Camera access was denied:", error);
