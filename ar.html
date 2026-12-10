@@ -26,7 +26,7 @@
 
   <a-scene
     mindar-image="imageTargetSrc: ./assets/targets/scenes.mind; maxTrack: 1; filterMinCF: 0.0001; filterBeta: 0.001; warmupTolerance: 5; missTolerance: 5;"
-    gltf-model="meshoptDecoderPath: https://cdn.jsdelivr.net/npm/meshoptimizer@0.22.0/meshopt_decoder.js"
+    gltf-model="dracoDecoderPath: https://www.gstatic.com/draco/versioned/decoders/1.5.6/; meshoptDecoderPath: https://cdn.jsdelivr.net/npm/meshoptimizer@0.22.0/meshopt_decoder.js"
     color-space="sRGB"
     renderer="colorManagement: true, physicallyCorrectLights"
     vr-mode-ui="enabled: false"
@@ -52,3 +52,5 @@
   <script src="ar-script.js"></script>
 </body>
 </html>
+
+
