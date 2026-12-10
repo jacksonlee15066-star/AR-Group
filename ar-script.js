@@ -8,26 +8,26 @@ document.addEventListener("DOMContentLoaded", () => {
   let currentLang = "en";
   let activeChapter = null;
   let cameraReady = false;
+  let modelsStarted = false;
   let loadedModelCount = 0;
   let failedChapter = null;
 
   const chapters = [
-    { number: 1, page: 2, targetIndex: 0, scale: 0.0011 },
-    { number: 2, page: 3, targetIndex: 1, scale: 0.001 },
-    { number: 3, page: 4, targetIndex: 2, scale: 0.0065 },
-    { number: 4, page: 5, targetIndex: 3, scale: 0.009 },
-    { number: 5, page: 6, targetIndex: 4, scale: 0.00075 },
-    { number: 6, page: 7, targetIndex: 5, scale: 0.008 },
-    { number: 7, page: 8, targetIndex: 6, scale: 0.00075 },
-    { number: 8, page: 9, targetIndex: 7, scale: 0.00075 },
-    { number: 9, page: 10, targetIndex: 8, scale: 0.00075 },
-    { number: 10, page: 11, targetIndex: 11, scale: 0.00011 },
-    { number: 11, page: 12, targetIndex: 9, scale: 0.00011 },
-    { number: 12, page: 13, targetIndex: 10, scale: 0.008 }
+    { number: 1, page: 2, targetIndex: 0, model: "Scene 1.glb", scale: 0.0011 },
+    { number: 2, page: 3, targetIndex: 1, model: "Scene 2.glb", scale: 0.001 },
+    { number: 3, page: 4, targetIndex: 2, model: "Scene3.glb", scale: 0.0065 },
+    { number: 4, page: 5, targetIndex: 3, model: "Scene 4.glb", scale: 0.009 },
+    { number: 5, page: 6, targetIndex: 4, model: "scene5.glb", scale: 0.00075 },
+    { number: 6, page: 7, targetIndex: 5, model: "Scene 6.glb", scale: 0.008 },
+    { number: 7, page: 8, targetIndex: 6, model: "scene7.glb", scale: 0.00075 },
+    { number: 8, page: 9, targetIndex: 7, model: "scene8.glb", scale: 0.00075 },
+    { number: 9, page: 10, targetIndex: 8, model: "scene9.glb", scale: 0.00075 },
+    { number: 10, page: 11, targetIndex: 11, model: "Scene 10.glb", scale: 0.00011 },
+    { number: 11, page: 12, targetIndex: 9, model: "scene 11.glb", scale: 0.00011 },
+    { number: 12, page: 13, targetIndex: 10, model: "scene 12.glb", scale: 0.008 }
   ].map((chapter) => ({
     ...chapter,
     id: `target-${chapter.targetIndex}`,
-    assetId: `scene-${chapter.number}-model`,
     status: `Page ${String(chapter.page).padStart(2, "0")} detected`,
     title: `Scene ${chapter.number}`,
     audio: {
@@ -49,7 +49,7 @@ document.addEventListener("DOMContentLoaded", () => {
     } else if (cameraReady && loadedModelCount === chapters.length) {
       setStatus("Ready — scan a story target");
     } else if (cameraReady) {
-      setStatus(`Preparing models ${loadedModelCount}/${chapters.length}`);
+      setStatus(`Camera ready — preparing models ${loadedModelCount}/${chapters.length}`);
     } else {
       setStatus("Starting camera and preparing models");
     }
@@ -117,7 +117,7 @@ document.addEventListener("DOMContentLoaded", () => {
   function preloadChapterModel(chapter) {
     const modelEl = document.createElement("a-gltf-model");
     modelEl.classList.add("chapter-model");
-    modelEl.setAttribute("src", `#${chapter.assetId}`);
+    modelEl.setAttribute("src", `./assets/models/${encodeURIComponent(chapter.model)}`);
     modelEl.setAttribute("position", "0 0 0.01");
     modelEl.setAttribute("rotation", "0 0 0");
     modelEl.setAttribute("scale", `${chapter.scale} ${chapter.scale} ${chapter.scale}`);
@@ -170,10 +170,10 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   chapters.forEach((chapter) => {
-    preloadChapterModel(chapter);
-
     const targetEl = document.getElementById(chapter.id);
     targetEl.addEventListener("targetFound", () => {
+      if (!models.has(chapter.number)) preloadChapterModel(chapter);
+
       if (activeChapter !== chapter) {
         if (activeChapter) {
           stopAudio();
@@ -198,6 +198,10 @@ document.addEventListener("DOMContentLoaded", () => {
   sceneEl.addEventListener("arReady", () => {
     cameraReady = true;
     updateReadyStatus();
+    if (modelsStarted) return;
+
+    modelsStarted = true;
+    chapters.forEach(preloadChapterModel);
   });
 
   sceneEl.addEventListener("arError", (event) => {
