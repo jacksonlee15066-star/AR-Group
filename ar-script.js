@@ -9,7 +9,7 @@
  *    recognized pages can display immediately without blocking scanner startup.
  * 3. Every camera failure is explained on screen with a Retry button.
  * 4. ?debug=1 shows an event log for phone-side troubleshooting.
- * 5. Active 3D models rotate continuously while displayed.
+ * 5. Users can freely drag to rotate and pinch/scroll to scale the active model.
  */
 (() => {
   "use strict";
@@ -22,9 +22,11 @@
 
   const DEBUG = new URLSearchParams(location.search).has("debug");
 
-  // Degrees per second around the rotation axis (change "y" to "x" or "z" if needed)
-  const ROTATION_SPEED_DPS = 25;
-  const ROTATION_AXIS = "y";
+  // Touch & mouse manipulation tuning
+  const DRAG_ROTATE_SPEED = 0.45; // degrees per pixel
+  const MIN_SCALE_FACTOR = 0.35;  // relative to chapter.scale * MODEL_SCALE
+  const MAX_SCALE_FACTOR = 3.5;   // relative to chapter.scale * MODEL_SCALE
+  const WHEEL_SCALE_STEP = 0.1;
 
   /* ---------- 1. take over MindAR's auto-start ----------
      Editing the mindar-image attribute after A-Frame parsed it breaks the
@@ -115,33 +117,6 @@
     if (statusPill) statusPill.textContent = message;
   }
 
-  /* ---------- 2.5 rotation component ---------- */
-  if (window.AFRAME && !AFRAME.components["spin-while-active"]) {
-    AFRAME.registerComponent("spin-while-active", {
-      schema: {
-        speed: { type: "number", default: ROTATION_SPEED_DPS },
-        axis: { type: "string", default: ROTATION_AXIS },
-        enabled: { type: "boolean", default: false }
-      },
-      tick(time, timeDelta) {
-        if (!this.data.enabled || !timeDelta) return;
-        const deltaDeg = (this.data.speed * timeDelta) / 1000;
-        const rot = this.el.getAttribute("rotation") || { x: 0, y: 0, z: 0 };
-        const ax = this.data.axis;
-        rot[ax] = ((rot[ax] || 0) + deltaDeg) % 360;
-        this.el.setAttribute("rotation", rot);
-      }
-    });
-  }
-
-  function setModelSpinning(chapter, spinning) {
-    if (!chapter || !chapter.el) return;
-    chapter.el.setAttribute("spin-while-active", `enabled: ${Boolean(spinning)}`);
-    if (!spinning) {
-      chapter.el.setAttribute("rotation", "0 0 0");
-    }
-  }
-
   /* ---------- 3. chapters ---------- */
   const READY_TEXT = "Point the camera at a story page";
   const ALL_SCENES_READY_TEXT = "All 12 scenes ready — point at a story page";
@@ -169,7 +144,10 @@
     ...chapter,
     id: `target-${chapter.targetIndex}`,
     title: `Scene ${chapter.number}`,
-    pageLabel: `Page ${String(chapter.page).padStart(2, "0")}`
+    pageLabel: `Page ${String(chapter.page).padStart(2, "0")}`,
+    userRotX: 0,
+    userRotY: 0,
+    userScaleFactor: 1
   }));
 
   let currentLang = "en";
@@ -184,6 +162,128 @@
     return new URL(relative, location.href).href;
   }
 
+  /* ---------- 3.5 free rotate & scale by user ---------- */
+  function getBaseScale(chapter) {
+    return (chapter ? chapter.scale : 0.1) * MODEL_SCALE;
+  }
+
+  function applyModelTransform(chapter) {
+    if (!chapter || !chapter.el) return;
+    const clampedFactor = Math.min(MAX_SCALE_FACTOR, Math.max(MIN_SCALE_FACTOR, chapter.userScaleFactor || 1));
+    chapter.userScaleFactor = clampedFactor;
+    const s = getBaseScale(chapter) * clampedFactor;
+    chapter.el.setAttribute("scale", `${s} ${s} ${s}`);
+    chapter.el.setAttribute("rotation", `${chapter.userRotX || 0} ${chapter.userRotY || 0} 0`);
+  }
+
+  function resetModelTransform(chapter) {
+    if (!chapter) return;
+    chapter.userRotX = 0;
+    chapter.userRotY = 0;
+    chapter.userScaleFactor = 1;
+    applyModelTransform(chapter);
+  }
+
+  function getTouchDistance(t1, t2) {
+    const dx = t1.clientX - t2.clientX;
+    const dy = t1.clientY - t2.clientY;
+    return Math.hypot(dx, dy);
+  }
+
+  let isDragging = false;
+  let lastX = 0;
+  let lastY = 0;
+  let pinchStartDist = 0;
+  let pinchStartFactor = 1;
+
+  function setupUserGestures() {
+    const targetArea = sceneEl.canvas || sceneEl;
+
+    targetArea.addEventListener("touchstart", (e) => {
+      if (!activeChapter || !activeChapter.el) return;
+      if (e.touches.length === 1) {
+        isDragging = true;
+        pinchStartDist = 0;
+        lastX = e.touches[0].clientX;
+        lastY = e.touches[0].clientY;
+      } else if (e.touches.length >= 2) {
+        isDragging = false;
+        pinchStartDist = getTouchDistance(e.touches[0], e.touches[1]);
+        pinchStartFactor = activeChapter.userScaleFactor || 1;
+      }
+    }, { passive: true });
+
+    targetArea.addEventListener("touchmove", (e) => {
+      if (!activeChapter || !activeChapter.el) return;
+      if (e.touches.length === 1 && isDragging) {
+        const x = e.touches[0].clientX;
+        const y = e.touches[0].clientY;
+        const dx = x - lastX;
+        const dy = y - lastY;
+        lastX = x;
+        lastY = y;
+
+        activeChapter.userRotY = ((activeChapter.userRotY || 0) + dx * DRAG_ROTATE_SPEED) % 360;
+        activeChapter.userRotX = Math.max(-85, Math.min(85, (activeChapter.userRotX || 0) + dy * DRAG_ROTATE_SPEED));
+        applyModelTransform(activeChapter);
+      } else if (e.touches.length >= 2 && pinchStartDist > 0) {
+        const dist = getTouchDistance(e.touches[0], e.touches[1]);
+        if (dist > 0) {
+          activeChapter.userScaleFactor = pinchStartFactor * (dist / pinchStartDist);
+          applyModelTransform(activeChapter);
+        }
+      }
+    }, { passive: true });
+
+    targetArea.addEventListener("touchend", (e) => {
+      if (e.touches.length === 0) {
+        isDragging = false;
+        pinchStartDist = 0;
+      } else if (e.touches.length === 1) {
+        pinchStartDist = 0;
+        isDragging = true;
+        lastX = e.touches[0].clientX;
+        lastY = e.touches[0].clientY;
+      }
+    }, { passive: true });
+
+    // Desktop mouse drag to rotate
+    targetArea.addEventListener("mousedown", (e) => {
+      if (!activeChapter || !activeChapter.el || e.button !== 0) return;
+      isDragging = true;
+      lastX = e.clientX;
+      lastY = e.clientY;
+    });
+
+    window.addEventListener("mousemove", (e) => {
+      if (!isDragging || !activeChapter || !activeChapter.el) return;
+      const dx = e.clientX - lastX;
+      const dy = e.clientY - lastY;
+      lastX = e.clientX;
+      lastY = e.clientY;
+
+      activeChapter.userRotY = ((activeChapter.userRotY || 0) + dx * DRAG_ROTATE_SPEED) % 360;
+      activeChapter.userRotX = Math.max(-85, Math.min(85, (activeChapter.userRotX || 0) + dy * DRAG_ROTATE_SPEED));
+      applyModelTransform(activeChapter);
+    });
+
+    window.addEventListener("mouseup", () => {
+      isDragging = false;
+    });
+
+    // Desktop wheel to scale
+    targetArea.addEventListener("wheel", (e) => {
+      if (!activeChapter || !activeChapter.el) return;
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? WHEEL_SCALE_STEP : -WHEEL_SCALE_STEP;
+      activeChapter.userScaleFactor = (activeChapter.userScaleFactor || 1) + delta;
+      applyModelTransform(activeChapter);
+    }, { passive: false });
+  }
+
+  if (sceneEl.hasLoaded) setupUserGestures();
+  else sceneEl.addEventListener("loaded", setupUserGestures, { once: true });
+
   /* ---------- 4. model loading and background preparation ---------- */
   function createModelEl(chapter, src) {
     const modelEl = document.createElement("a-gltf-model");
@@ -195,10 +295,9 @@
     });
     modelEl.classList.add("chapter-model");
     modelEl.setAttribute("position", "0 0 0.01");
-    modelEl.setAttribute("rotation", "0 0 0");
-    modelEl.setAttribute("spin-while-active", `speed: ${ROTATION_SPEED_DPS}; axis: ${ROTATION_AXIS}; enabled: false`);
-    const s = chapter.scale * MODEL_SCALE;
+    const s = getBaseScale(chapter) * (chapter.userScaleFactor || 1);
     modelEl.setAttribute("scale", `${s} ${s} ${s}`);
+    modelEl.setAttribute("rotation", `${chapter.userRotX || 0} ${chapter.userRotY || 0} 0`);
     modelEl.setAttribute("animation-mixer", "loop: repeat");
     modelEl.addEventListener("model-loaded", () => {
       chapter.ready = true;
@@ -209,16 +308,11 @@
         chapter.blobUrl = null;
       }
       resolveModelReady(modelEl);
-      if (activeChapter === chapter) {
-        setModelSpinning(chapter, true);
-        setStatus(`${chapter.pageLabel} detected`);
-      } else if (prefetchComplete && preloadFailures.size === 0) {
-        setStatus(ALL_SCENES_READY_TEXT);
-      }
+      if (activeChapter === chapter) setStatus(`${chapter.pageLabel} detected`);
+      else if (prefetchComplete && preloadFailures.size === 0) setStatus(ALL_SCENES_READY_TEXT);
     });
     modelEl.addEventListener("model-error", () => {
       chapter.ready = false;
-      setModelSpinning(chapter, false);
       log(`model failed: ${chapter.model}`);
       if (activeChapter === chapter) setStatus(`${chapter.pageLabel} detected — model failed to load`);
       rejectModelReady(new Error(`Model failed to load: ${chapter.model}`));
@@ -266,8 +360,8 @@
       chapter.el = modelEl;
       targetEl.appendChild(modelEl);
       if (activeChapter === chapter) {
+        applyModelTransform(chapter);
         modelEl.setAttribute("visible", true);
-        setModelSpinning(chapter, true);
       }
       await chapter.modelReady;
       return modelEl;
@@ -359,23 +453,23 @@
       log(`targetFound ${chapter.id} (${chapter.model})`);
       if (activeChapter && activeChapter !== chapter) {
         const previous = activeChapter.el;
-        if (previous) {
-          setModelSpinning(activeChapter, false);
-          previous.setAttribute("visible", false);
-        }
+        if (previous) previous.setAttribute("visible", false);
         if (audioEl) audioEl.pause();
       }
 
       const wasActive = activeChapter === chapter;
       activeChapter = chapter;
+      if (!wasActive) {
+        resetModelTransform(chapter);
+      }
 
       if (chapter.el && chapter.ready) {
+        applyModelTransform(chapter);
         chapter.el.setAttribute("visible", true);
-        setModelSpinning(chapter, true);
         setStatus(`${chapter.pageLabel} detected`);
       } else if (chapter.el) {
+        applyModelTransform(chapter);
         chapter.el.setAttribute("visible", true);
-        setModelSpinning(chapter, true);
         setStatus(`Loading ${chapter.title}…`);
       } else {
         setStatus(`Loading ${chapter.title}…`);
@@ -387,12 +481,11 @@
 
     targetEl.addEventListener("targetLost", () => {
       log(`targetLost ${chapter.id}`);
-      if (chapter.el) {
-        setModelSpinning(chapter, false);
-        chapter.el.setAttribute("visible", false);
-      }
+      if (chapter.el) chapter.el.setAttribute("visible", false);
       if (activeChapter === chapter) {
         activeChapter = null;
+        isDragging = false;
+        pinchStartDist = 0;
         if (audioEl) audioEl.pause();
         setStatus(prefetchComplete
           ? (preloadFailures.size ? `${preloadFailures.size} scene(s) need loading — check connection` : ALL_SCENES_READY_TEXT)
