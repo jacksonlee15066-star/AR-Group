@@ -9,7 +9,7 @@
  *    recognized pages can display immediately without blocking scanner startup.
  * 3. Every camera failure is explained on screen with a Retry button.
  * 4. ?debug=1 shows an event log for phone-side troubleshooting.
- * 5. Users can freely drag to rotate and pinch/scroll to scale the active model.
+ * 5. Models stay fixed; user gestures orbit the viewing angle and zoom distance.
  */
 (() => {
   "use strict";
@@ -22,11 +22,11 @@
 
   const DEBUG = new URLSearchParams(location.search).has("debug");
 
-  // Touch & mouse manipulation tuning
-  const DRAG_ROTATE_SPEED = 0.45; // degrees per pixel
-  const MIN_SCALE_FACTOR = 0.35;  // relative to chapter.scale * MODEL_SCALE
-  const MAX_SCALE_FACTOR = 3.5;   // relative to chapter.scale * MODEL_SCALE
-  const WHEEL_SCALE_STEP = 0.1;
+  // Orbit & zoom tuning (controls viewing angle around the fixed model)
+  const ORBIT_SPEED = 0.45;       // degrees per pixel
+  const MIN_ZOOM_FACTOR = 0.45;   // closer view (larger apparent model)
+  const MAX_ZOOM_FACTOR = 2.6;    // farther view (smaller apparent model)
+  const WHEEL_ZOOM_STEP = 0.1;
 
   /* ---------- 1. take over MindAR's auto-start ----------
      Editing the mindar-image attribute after A-Frame parsed it breaks the
@@ -145,9 +145,9 @@
     id: `target-${chapter.targetIndex}`,
     title: `Scene ${chapter.number}`,
     pageLabel: `Page ${String(chapter.page).padStart(2, "0")}`,
-    userRotX: 0,
-    userRotY: 0,
-    userScaleFactor: 1
+    viewYaw: 0,
+    viewPitch: 0,
+    viewZoom: 1
   }));
 
   let currentLang = "en";
@@ -162,26 +162,36 @@
     return new URL(relative, location.href).href;
   }
 
-  /* ---------- 3.5 free rotate & scale by user ---------- */
+  /* ---------- 3.5 camera-relative view orbit & zoom (model stays fixed) ---------- */
   function getBaseScale(chapter) {
     return (chapter ? chapter.scale : 0.1) * MODEL_SCALE;
   }
 
-  function applyModelTransform(chapter) {
-    if (!chapter || !chapter.el) return;
-    const clampedFactor = Math.min(MAX_SCALE_FACTOR, Math.max(MIN_SCALE_FACTOR, chapter.userScaleFactor || 1));
-    chapter.userScaleFactor = clampedFactor;
-    const s = getBaseScale(chapter) * clampedFactor;
-    chapter.el.setAttribute("scale", `${s} ${s} ${s}`);
-    chapter.el.setAttribute("rotation", `${chapter.userRotX || 0} ${chapter.userRotY || 0} 0`);
+  function applyViewTransform(chapter) {
+    if (!chapter || !chapter.rigEl || !chapter.el) return;
+    const clampedZoom = Math.min(MAX_ZOOM_FACTOR, Math.max(MIN_ZOOM_FACTOR, chapter.viewZoom || 1));
+    chapter.viewZoom = clampedZoom;
+
+    // Model itself stays fixed at (0, 0, 0.01) with rotation (0, 0, 0)
+    const baseS = getBaseScale(chapter);
+    chapter.el.setAttribute("position", "0 0 0.01");
+    chapter.el.setAttribute("rotation", "0 0 0");
+    chapter.el.setAttribute("scale", `${baseS} ${baseS} ${baseS}`);
+
+    // Rig orbits the viewing angle around the fixed model and adjusts distance/scale
+    const yaw = chapter.viewYaw || 0;
+    const pitch = chapter.viewPitch || 0;
+    const distScale = 1 / clampedZoom;
+    chapter.rigEl.setAttribute("rotation", `${pitch} ${yaw} 0`);
+    chapter.rigEl.setAttribute("scale", `${distScale} ${distScale} ${distScale}`);
   }
 
-  function resetModelTransform(chapter) {
+  function resetViewTransform(chapter) {
     if (!chapter) return;
-    chapter.userRotX = 0;
-    chapter.userRotY = 0;
-    chapter.userScaleFactor = 1;
-    applyModelTransform(chapter);
+    chapter.viewYaw = 0;
+    chapter.viewPitch = 0;
+    chapter.viewZoom = 1;
+    applyViewTransform(chapter);
   }
 
   function getTouchDistance(t1, t2) {
@@ -190,32 +200,32 @@
     return Math.hypot(dx, dy);
   }
 
-  let isDragging = false;
+  let isOrbiting = false;
   let lastX = 0;
   let lastY = 0;
   let pinchStartDist = 0;
-  let pinchStartFactor = 1;
+  let pinchStartZoom = 1;
 
-  function setupUserGestures() {
+  function setupViewGestures() {
     const targetArea = sceneEl.canvas || sceneEl;
 
     targetArea.addEventListener("touchstart", (e) => {
-      if (!activeChapter || !activeChapter.el) return;
+      if (!activeChapter || !activeChapter.rigEl) return;
       if (e.touches.length === 1) {
-        isDragging = true;
+        isOrbiting = true;
         pinchStartDist = 0;
         lastX = e.touches[0].clientX;
         lastY = e.touches[0].clientY;
       } else if (e.touches.length >= 2) {
-        isDragging = false;
+        isOrbiting = false;
         pinchStartDist = getTouchDistance(e.touches[0], e.touches[1]);
-        pinchStartFactor = activeChapter.userScaleFactor || 1;
+        pinchStartZoom = activeChapter.viewZoom || 1;
       }
     }, { passive: true });
 
     targetArea.addEventListener("touchmove", (e) => {
-      if (!activeChapter || !activeChapter.el) return;
-      if (e.touches.length === 1 && isDragging) {
+      if (!activeChapter || !activeChapter.rigEl) return;
+      if (e.touches.length === 1 && isOrbiting) {
         const x = e.touches[0].clientX;
         const y = e.touches[0].clientY;
         const dx = x - lastX;
@@ -223,69 +233,76 @@
         lastX = x;
         lastY = y;
 
-        activeChapter.userRotY = ((activeChapter.userRotY || 0) + dx * DRAG_ROTATE_SPEED) % 360;
-        activeChapter.userRotX = Math.max(-85, Math.min(85, (activeChapter.userRotX || 0) + dy * DRAG_ROTATE_SPEED));
-        applyModelTransform(activeChapter);
+        activeChapter.viewYaw = ((activeChapter.viewYaw || 0) - dx * ORBIT_SPEED) % 360;
+        activeChapter.viewPitch = Math.max(-75, Math.min(75, (activeChapter.viewPitch || 0) - dy * ORBIT_SPEED));
+        applyViewTransform(activeChapter);
       } else if (e.touches.length >= 2 && pinchStartDist > 0) {
         const dist = getTouchDistance(e.touches[0], e.touches[1]);
         if (dist > 0) {
-          activeChapter.userScaleFactor = pinchStartFactor * (dist / pinchStartDist);
-          applyModelTransform(activeChapter);
+          // Pinch out (dist grows) -> zoom in (smaller viewZoom factor -> closer view)
+          activeChapter.viewZoom = pinchStartZoom * (pinchStartDist / dist);
+          applyViewTransform(activeChapter);
         }
       }
     }, { passive: true });
 
     targetArea.addEventListener("touchend", (e) => {
       if (e.touches.length === 0) {
-        isDragging = false;
+        isOrbiting = false;
         pinchStartDist = 0;
       } else if (e.touches.length === 1) {
         pinchStartDist = 0;
-        isDragging = true;
+        isOrbiting = true;
         lastX = e.touches[0].clientX;
         lastY = e.touches[0].clientY;
       }
     }, { passive: true });
 
-    // Desktop mouse drag to rotate
+    // Desktop mouse drag to orbit viewing angle
     targetArea.addEventListener("mousedown", (e) => {
-      if (!activeChapter || !activeChapter.el || e.button !== 0) return;
-      isDragging = true;
+      if (!activeChapter || !activeChapter.rigEl || e.button !== 0) return;
+      isOrbiting = true;
       lastX = e.clientX;
       lastY = e.clientY;
     });
 
     window.addEventListener("mousemove", (e) => {
-      if (!isDragging || !activeChapter || !activeChapter.el) return;
+      if (!isOrbiting || !activeChapter || !activeChapter.rigEl) return;
       const dx = e.clientX - lastX;
       const dy = e.clientY - lastY;
       lastX = e.clientX;
       lastY = e.clientY;
 
-      activeChapter.userRotY = ((activeChapter.userRotY || 0) + dx * DRAG_ROTATE_SPEED) % 360;
-      activeChapter.userRotX = Math.max(-85, Math.min(85, (activeChapter.userRotX || 0) + dy * DRAG_ROTATE_SPEED));
-      applyModelTransform(activeChapter);
+      activeChapter.viewYaw = ((activeChapter.viewYaw || 0) - dx * ORBIT_SPEED) % 360;
+      activeChapter.viewPitch = Math.max(-75, Math.min(75, (activeChapter.viewPitch || 0) - dy * ORBIT_SPEED));
+      applyViewTransform(activeChapter);
     });
 
     window.addEventListener("mouseup", () => {
-      isDragging = false;
+      isOrbiting = false;
     });
 
-    // Desktop wheel to scale
+    // Desktop wheel to zoom viewing distance
     targetArea.addEventListener("wheel", (e) => {
-      if (!activeChapter || !activeChapter.el) return;
+      if (!activeChapter || !activeChapter.rigEl) return;
       e.preventDefault();
-      const delta = e.deltaY < 0 ? WHEEL_SCALE_STEP : -WHEEL_SCALE_STEP;
-      activeChapter.userScaleFactor = (activeChapter.userScaleFactor || 1) + delta;
-      applyModelTransform(activeChapter);
+      const delta = e.deltaY < 0 ? -WHEEL_ZOOM_STEP : WHEEL_ZOOM_STEP;
+      activeChapter.viewZoom = (activeChapter.viewZoom || 1) + delta;
+      applyViewTransform(activeChapter);
     }, { passive: false });
   }
 
-  if (sceneEl.hasLoaded) setupUserGestures();
-  else sceneEl.addEventListener("loaded", setupUserGestures, { once: true });
+  if (sceneEl.hasLoaded) setupViewGestures();
+  else sceneEl.addEventListener("loaded", setupViewGestures, { once: true });
 
   /* ---------- 4. model loading and background preparation ---------- */
-  function createModelEl(chapter, src) {
+  function createModelRig(chapter, src) {
+    const rigEl = document.createElement("a-entity");
+    rigEl.classList.add("chapter-view-rig");
+    rigEl.setAttribute("position", "0 0 0");
+    rigEl.setAttribute("rotation", "0 0 0");
+    rigEl.setAttribute("scale", "1 1 1");
+
     const modelEl = document.createElement("a-gltf-model");
     let resolveModelReady;
     let rejectModelReady;
@@ -295,9 +312,9 @@
     });
     modelEl.classList.add("chapter-model");
     modelEl.setAttribute("position", "0 0 0.01");
-    const s = getBaseScale(chapter) * (chapter.userScaleFactor || 1);
+    modelEl.setAttribute("rotation", "0 0 0");
+    const s = getBaseScale(chapter);
     modelEl.setAttribute("scale", `${s} ${s} ${s}`);
-    modelEl.setAttribute("rotation", `${chapter.userRotX || 0} ${chapter.userRotY || 0} 0`);
     modelEl.setAttribute("animation-mixer", "loop: repeat");
     modelEl.addEventListener("model-loaded", () => {
       chapter.ready = true;
@@ -318,8 +335,11 @@
       rejectModelReady(new Error(`Model failed to load: ${chapter.model}`));
     });
     modelEl.setAttribute("src", src);
-    modelEl.setAttribute("visible", false);
-    return modelEl;
+
+    rigEl.appendChild(modelEl);
+    rigEl.setAttribute("visible", false);
+    chapter.el = modelEl;
+    return rigEl;
   }
 
   function loadModel(chapter) {
@@ -356,22 +376,23 @@
       }
 
       chapter.blobUrl = URL.createObjectURL(blob);
-      const modelEl = createModelEl(chapter, chapter.blobUrl);
-      chapter.el = modelEl;
-      targetEl.appendChild(modelEl);
+      const rigEl = createModelRig(chapter, chapter.blobUrl);
+      chapter.rigEl = rigEl;
+      targetEl.appendChild(rigEl);
       if (activeChapter === chapter) {
-        applyModelTransform(chapter);
-        modelEl.setAttribute("visible", true);
+        applyViewTransform(chapter);
+        rigEl.setAttribute("visible", true);
       }
       await chapter.modelReady;
-      return modelEl;
+      return chapter.el;
     })().catch((error) => {
       chapter.loading = null;
       chapter.ready = false;
-      if (chapter.el) {
-        chapter.el.remove();
-        chapter.el = null;
+      if (chapter.rigEl) {
+        chapter.rigEl.remove();
+        chapter.rigEl = null;
       }
+      chapter.el = null;
       if (chapter.blobUrl) {
         URL.revokeObjectURL(chapter.blobUrl);
         chapter.blobUrl = null;
@@ -452,24 +473,24 @@
     targetEl.addEventListener("targetFound", () => {
       log(`targetFound ${chapter.id} (${chapter.model})`);
       if (activeChapter && activeChapter !== chapter) {
-        const previous = activeChapter.el;
-        if (previous) previous.setAttribute("visible", false);
+        const previousRig = activeChapter.rigEl;
+        if (previousRig) previousRig.setAttribute("visible", false);
         if (audioEl) audioEl.pause();
       }
 
       const wasActive = activeChapter === chapter;
       activeChapter = chapter;
       if (!wasActive) {
-        resetModelTransform(chapter);
+        resetViewTransform(chapter);
       }
 
-      if (chapter.el && chapter.ready) {
-        applyModelTransform(chapter);
-        chapter.el.setAttribute("visible", true);
+      if (chapter.rigEl && chapter.ready) {
+        applyViewTransform(chapter);
+        chapter.rigEl.setAttribute("visible", true);
         setStatus(`${chapter.pageLabel} detected`);
-      } else if (chapter.el) {
-        applyModelTransform(chapter);
-        chapter.el.setAttribute("visible", true);
+      } else if (chapter.rigEl) {
+        applyViewTransform(chapter);
+        chapter.rigEl.setAttribute("visible", true);
         setStatus(`Loading ${chapter.title}…`);
       } else {
         setStatus(`Loading ${chapter.title}…`);
@@ -481,10 +502,10 @@
 
     targetEl.addEventListener("targetLost", () => {
       log(`targetLost ${chapter.id}`);
-      if (chapter.el) chapter.el.setAttribute("visible", false);
+      if (chapter.rigEl) chapter.rigEl.setAttribute("visible", false);
       if (activeChapter === chapter) {
         activeChapter = null;
-        isDragging = false;
+        isOrbiting = false;
         pinchStartDist = 0;
         if (audioEl) audioEl.pause();
         setStatus(prefetchComplete
