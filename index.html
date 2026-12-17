@@ -3,17 +3,17 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AR Book — Interactive Storytelling</title>
+  <title>Tujuh Adik Beradik Perawan — Interactive AR Storybook</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
 
   <header>
     <div class="nav-container">
-      <a href="#" class="logo">AR Book Studio</a>
+      <a href="#" class="logo">Tujuh Adik Beradik Perawan</a>
       <nav class="nav-links">
         <a href="#how-it-works">How It Works</a>
-        <a href="#chapters">Book Pages</a>
+        <a href="#chapters">Story Pages</a>
         <a href="#about">About</a>
       </nav>
     </div>
@@ -22,64 +22,64 @@
   <main>
     <section class="hero">
       <div class="hero-content">
-        <span class="badge">Augmented Reality Group Assignment · 11 Pages</span>
-        <h1>Bring Every Page of Our Book to Life</h1>
+        <span class="badge">Teams Studio 19 · WebAR Storybook · 12 Pages</span>
+        <h1>Tujuh Adik Beradik Perawan</h1>
         <p>
-          Point your phone camera at a story target to unlock interactive 3D models, animations, and English / Malay narration. All 12 scenes are included. Iban is available as a language option; its audio will be added later. Don't have the book? Download the PDF to scan or print.
+          Follow Lenggai's journey across the sea, his encounter with the seven sisters of Bintang Tujuh, and the wisdom of planting rice in harmony with the stars. Scan any of the 12 story pages to view interactive 3D scenes and listen to narration in English, Malay, or Iban.
         </p>
         <div class="cta-group">
-          <a href="ar.html" class="btn-primary">Launch AR Scanner</a>
-          <a href="assets/documents/Storybook TUJUH PERAWAN (A5) (1).pdf" download="AR-Storybook.pdf" class="btn-secondary">Download PDF</a>
-          <a href="#how-it-works" class="btn-secondary">How to Use</a>
+          <a href="ar.html" class="btn-primary">Start AR Scan</a>
+          <a href="assets/documents/Storybook TUJUH PERAWAN (A5) (1).pdf" download="Tujuh-Adik-Beradik-Perawan.pdf" class="btn-secondary">Download Storybook PDF</a>
+          <a href="#chapters" class="btn-secondary">Read Story</a>
         </div>
       </div>
 
       <div class="hero-cover">
-        <img src="assets/images/1.jpg" alt="AR Storybook Cover" class="book-cover-img" />
+        <img src="assets/images/1.jpg" alt="Tujuh Adik Beradik Perawan Storybook Cover" class="book-cover-img" />
       </div>
     </section>
 
     <section id="how-it-works">
       <h2 class="section-title">How It Works</h2>
-      <p class="section-subtitle">Three simple steps to experience the AR book</p>
+      <p class="section-subtitle">Three simple steps to explore all 12 pages of Tujuh Adik Beradik Perawan in AR</p>
       <div class="steps-grid">
         <div class="card">
           <div class="step-num">1</div>
           <h3>Open the AR Scanner</h3>
-          <p>Open the deployed GitHub Pages HTTPS site, tap <strong>Launch AR Scanner</strong>, and allow camera access. No XAMPP or local server is needed. Tap <strong>Download PDF</strong> if you need a copy to scan.</p>
+          <p>Tap <strong>Start AR Scan</strong> and allow camera permission in your browser. Need the book pages on hand? Download the PDF above to read or print.</p>
         </div>
         <div class="card">
           <div class="step-num">2</div>
-          <h3>Choose Language &amp; Scan</h3>
-          <p>Select <strong>EN</strong>, <strong>BM</strong>, or <strong>Iban</strong> and hold your camera steady over a story target. Scene 10 is now included.</p>
+          <h3>Pick a Language &amp; Point</h3>
+          <p>Switch between <strong>EN</strong>, <strong>BM</strong>, and <strong>Iban</strong> at the top, then point your camera steadily at a story illustration to bring the scene to life.</p>
         </div>
         <div class="card">
           <div class="step-num">3</div>
-          <h3>Preview, Read &amp; Explore</h3>
-          <p>Click any page image below to zoom in and read the story, or scan the page to see 3D models and hear narration.</p>
+          <h3>Inspect 3D &amp; Read Along</h3>
+          <p>Drag to orbit your viewing angle, pinch or scroll to zoom in and out on the fixed 3D scene, or browse all 12 story pages below.</p>
         </div>
       </div>
     </section>
 
     <section id="chapters">
-      <h2 class="section-title">Book Pages &amp; Story Preview</h2>
-      <p class="section-subtitle">Click any page image below to zoom in and read the story</p>
+      <h2 class="section-title">Story Pages &amp; Reading Preview</h2>
+      <p class="section-subtitle">Tap any of the 12 pages below to open the full illustration and story text</p>
 
       <div id="pages-grid" class="pages-grid"></div>
     </section>
 
     <section id="about">
       <div class="card about-card">
-        <h2>About This Project</h2>
+        <h2>About Tujuh Adik Beradik Perawan</h2>
         <p>
-          Created by our group using HTML5, CSS3, JavaScript, and WebAR technology to combine illustrated storytelling, interactive 3D scenes, English and Malay narration, and an Iban language option for future audio support.
+          Developed by <strong>Teams Studio 19</strong> (Faculty of Computing &amp; Informatics, UMS), this 12-page WebAR storybook retells the legend of Lenggai, Bungsu Bintang Banyak, and the seven sisters who guide farmers on when to plant padi. Built with HTML5, CSS3, JavaScript, A-Frame, and MindAR for smooth mobile browsing.
         </p>
       </div>
     </section>
   </main>
 
   <footer>
-    <p>&copy; 2026 AR Group Assignment. Built for WebAR.</p>
+    <p>&copy; 2026 Teams Studio 19 · Tujuh Adik Beradik Perawan WebAR Storybook.</p>
   </footer>
 
   <!-- 点击放大预览与阅读弹窗 -->
@@ -93,15 +93,15 @@
           <img id="modal-img" src="" alt="" />
         </div>
 
-       <div class="reader-story-box">
+        <div class="reader-story-box">
           <p id="modal-story" class="modal-story-text"></p>
         </div>
       </div>
 
-      <!-- 底部翻页控件：< 1 / 11 > -->
+      <!-- 底部翻页控件：< 1 / 12 > -->
       <div class="reader-pager">
         <button type="button" id="prev-page-btn" class="pager-arrow" aria-label="Previous page">&lt;</button>
-        <span id="modal-page-indicator" class="pager-indicator">1 / 11</span>
+        <span id="modal-page-indicator" class="pager-indicator">1 / 12</span>
         <button type="button" id="next-page-btn" class="pager-arrow" aria-label="Next page">&gt;</button>
       </div>
     </div>
