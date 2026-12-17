@@ -160,6 +160,7 @@ header {
 .hero-cover {
   display: flex;
   justify-content: center;
+  perspective: 1100px;
 }
 
 .book-cover-img {
@@ -170,11 +171,24 @@ header {
   border-radius: 6px 14px 14px 6px;
   border-left: 8px solid rgba(255, 255, 255, 0.25);
   box-shadow: -12px 18px 36px rgba(0, 0, 0, 0.55), 0 0 24px rgba(56, 189, 248, 0.18);
-  transition: transform 0.3s ease;
+  transform-style: preserve-3d;
+  animation: book-float 4.2s ease-in-out infinite;
+  transition: transform 0.35s ease, box-shadow 0.35s ease;
+}
+
+@keyframes book-float {
+  0%, 100% {
+    transform: translateY(0px) rotateY(-8deg) rotateX(2deg);
+  }
+  50% {
+    transform: translateY(-10px) rotateY(-3deg) rotateX(4deg);
+  }
 }
 
 .book-cover-img:hover {
-  transform: translateY(-6px) rotate(-1.5deg);
+  animation-play-state: paused;
+  transform: translateY(-6px) rotateY(0deg) rotateX(0deg) scale(1.03);
+  box-shadow: -6px 24px 44px rgba(0, 0, 0, 0.6), 0 0 34px rgba(56, 189, 248, 0.32);
 }
 
 /* Sections */
