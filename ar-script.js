@@ -9,7 +9,7 @@
  *    recognized pages can display immediately without blocking scanner startup.
  * 3. Every camera failure is explained on screen with a Retry button.
  * 4. ?debug=1 shows an event log for phone-side troubleshooting.
- * 5. Models stay centered & fixed; initial view starts from above (top-down/俯视),
+ * 5. Models stay fixed; initial view starts from above (top-down/俯视),
  *    and user gestures orbit the viewing angle and zoom distance.
  */
 (() => {
@@ -139,10 +139,10 @@
     { number: 4, page: 5, targetIndex: 3, model: "Scene 4.glb", scale: 0.2 },
     { number: 5, page: 6, targetIndex: 4, model: "scene5.glb", scale: 0.2 },
     { number: 6, page: 7, targetIndex: 5, model: "Scene 6.glb", scale: 0.2 },
-    { number: 7, page: 8, targetIndex: 6, model: "scene7.glb", scale: 0.04 },
-    { number: 8, page: 9, targetIndex: 7, model: "scene8.glb", scale: 0.04 },
-    { number: 9, page: 10, targetIndex: 8, model: "scene9.glb", scale: 0.04 },
-    { number: 10, page: 11, targetIndex: 9, model: "Scene 10.glb", scale: 0.04 },
+    { number: 7, page: 8, targetIndex: 6, model: "scene7.glb", scale: 0.05 },
+    { number: 8, page: 9, targetIndex: 7, model: "scene8.glb", scale: 0.05 },
+    { number: 9, page: 10, targetIndex: 8, model: "scene9.glb", scale: 0.05 },
+    { number: 10, page: 11, targetIndex: 9, model: "Scene 10.glb", scale: 0.05 },
     { number: 11, page: 12, targetIndex: 10, model: "scene 11.glb", scale: 0.08 },
     { number: 12, page: 13, targetIndex: 11, model: "scene 12.glb", scale: 0.05 }
   ].map((chapter) => ({
@@ -152,8 +152,7 @@
     pageLabel: `Page ${String(chapter.page).padStart(2, "0")}`,
     viewYaw: INITIAL_VIEW_YAW,
     viewPitch: INITIAL_VIEW_PITCH,
-    viewZoom: INITIAL_VIEW_ZOOM,
-    centerOffset: { x: 0, y: 0, z: 0 }
+    viewZoom: INITIAL_VIEW_ZOOM
   }));
 
   let currentLang = "en";
@@ -168,37 +167,9 @@
     return new URL(relative, location.href).href;
   }
 
-  /* ---------- 3.5 center alignment & camera-relative view orbit/zoom ---------- */
+  /* ---------- 3.5 camera-relative view orbit & zoom (model stays fixed) ---------- */
   function getBaseScale(chapter) {
     return (chapter ? chapter.scale : 0.1) * MODEL_SCALE;
-  }
-
-  function centerModelInRig(chapter, modelEl) {
-    if (!chapter || !modelEl || !modelEl.object3D || !window.THREE) return;
-    const THREE = window.THREE;
-    const obj = modelEl.object3D;
-
-    // Reset local offset before measuring bounding box
-    obj.position.set(0, 0, 0.01);
-    obj.updateMatrixWorld(true);
-
-    const box = new THREE.Box3().setFromObject(obj);
-    if (box.isEmpty()) return;
-
-    const center = new THREE.Vector3();
-    box.getCenter(center);
-
-    // Convert world/parent center delta into local position offset so bounding center sits at (0, 0, 0.01)
-    const parent = obj.parent;
-    const localCenter = parent ? parent.worldToLocal(center.clone()) : center.clone();
-
-    const offsetX = obj.position.x - localCenter.x;
-    const offsetY = obj.position.y - localCenter.y;
-    const offsetZ = 0.01 - localCenter.z;
-
-    chapter.centerOffset = { x: offsetX, y: offsetY, z: offsetZ };
-    obj.position.set(offsetX, offsetY, offsetZ);
-    obj.updateMatrixWorld(true);
   }
 
   function applyViewTransform(chapter) {
@@ -206,17 +177,13 @@
     const clampedZoom = Math.min(MAX_ZOOM_FACTOR, Math.max(MIN_ZOOM_FACTOR, chapter.viewZoom || 1));
     chapter.viewZoom = clampedZoom;
 
-    // Keep rig centered at target origin (0, 0, 0)
-    chapter.rigEl.setAttribute("position", "0 0 0");
-
-    // Model stays fixed in orientation (0, 0, 0) and centered at its computed centerOffset
+    // Model itself stays fixed at (0, 0, 0.01) with rotation (0, 0, 0)
     const baseS = getBaseScale(chapter);
-    const off = chapter.centerOffset || { x: 0, y: 0, z: 0.01 };
-    chapter.el.setAttribute("position", `${off.x} ${off.y} ${off.z}`);
+    chapter.el.setAttribute("position", "0 0 0.01");
     chapter.el.setAttribute("rotation", "0 0 0");
     chapter.el.setAttribute("scale", `${baseS} ${baseS} ${baseS}`);
 
-    // Rig starts from top-down view and orbits around the fixed centered model
+    // Rig starts from top-down view and orbits around the fixed model on user drag
     const yaw = chapter.viewYaw ?? INITIAL_VIEW_YAW;
     const pitch = chapter.viewPitch ?? INITIAL_VIEW_PITCH;
     const distScale = 1 / clampedZoom;
@@ -355,9 +322,7 @@
     modelEl.setAttribute("animation-mixer", "loop: repeat");
     modelEl.addEventListener("model-loaded", () => {
       chapter.ready = true;
-      centerModelInRig(chapter, modelEl);
-      applyViewTransform(chapter);
-      log(`model loaded & centered: ${chapter.model}`);
+      log(`model loaded: ${chapter.model}`);
       preloadFailures.delete(chapter.model);
       if (chapter.blobUrl) {
         URL.revokeObjectURL(chapter.blobUrl);
