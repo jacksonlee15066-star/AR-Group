@@ -138,7 +138,7 @@
     { number: 8, page: 9, targetIndex: 7, model: "scene8.glb", scale: 0.05 },
     { number: 9, page: 10, targetIndex: 8, model: "scene9.glb", scale: 0.05 },
     { number: 10, page: 11, targetIndex: 9, model: "Scene 10.glb", scale: 0.05 },
-    { number: 11, page: 12, targetIndex: 10, model: "scene 11.glb", scale: 0.08 },
+    { number: 11, page: 12, targetIndex: 10, model: "scene 11.glb", scale: 0.05 },
     { number: 12, page: 13, targetIndex: 11, model: "scene 12.glb", scale: 0.05 }
   ].map((chapter) => ({
     ...chapter,
