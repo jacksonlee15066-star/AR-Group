@@ -9,7 +9,8 @@
  *    recognized pages can display immediately without blocking scanner startup.
  * 3. Every camera failure is explained on screen with a Retry button.
  * 4. ?debug=1 shows an event log for phone-side troubleshooting.
- * 5. Models stay fixed; user gestures orbit the viewing angle and zoom distance.
+ * 5. Models stay centered & fixed; initial view starts from above (top-down/俯视),
+ *    and user gestures orbit the viewing angle and zoom distance.
  */
 (() => {
   "use strict";
@@ -22,7 +23,11 @@
 
   const DEBUG = new URLSearchParams(location.search).has("debug");
 
-  // Orbit & zoom tuning (controls viewing angle around the fixed model)
+  // Initial top-down (俯视) viewing angle & gesture tuning
+  const INITIAL_VIEW_YAW = 0;
+  const INITIAL_VIEW_PITCH = -65; // 俯视角度（若觉得反了可改成 +65）
+  const INITIAL_VIEW_ZOOM = 1;
+
   const ORBIT_SPEED = 0.45;       // degrees per pixel
   const MIN_ZOOM_FACTOR = 0.45;   // closer view (larger apparent model)
   const MAX_ZOOM_FACTOR = 2.6;    // farther view (smaller apparent model)
@@ -145,9 +150,10 @@
     id: `target-${chapter.targetIndex}`,
     title: `Scene ${chapter.number}`,
     pageLabel: `Page ${String(chapter.page).padStart(2, "0")}`,
-    viewYaw: 0,
-    viewPitch: 0,
-    viewZoom: 1
+    viewYaw: INITIAL_VIEW_YAW,
+    viewPitch: INITIAL_VIEW_PITCH,
+    viewZoom: INITIAL_VIEW_ZOOM,
+    centerOffset: { x: 0, y: 0, z: 0 }
   }));
 
   let currentLang = "en";
@@ -162,9 +168,37 @@
     return new URL(relative, location.href).href;
   }
 
-  /* ---------- 3.5 camera-relative view orbit & zoom (model stays fixed) ---------- */
+  /* ---------- 3.5 center alignment & camera-relative view orbit/zoom ---------- */
   function getBaseScale(chapter) {
     return (chapter ? chapter.scale : 0.1) * MODEL_SCALE;
+  }
+
+  function centerModelInRig(chapter, modelEl) {
+    if (!chapter || !modelEl || !modelEl.object3D || !window.THREE) return;
+    const THREE = window.THREE;
+    const obj = modelEl.object3D;
+
+    // Reset local offset before measuring bounding box
+    obj.position.set(0, 0, 0.01);
+    obj.updateMatrixWorld(true);
+
+    const box = new THREE.Box3().setFromObject(obj);
+    if (box.isEmpty()) return;
+
+    const center = new THREE.Vector3();
+    box.getCenter(center);
+
+    // Convert world/parent center delta into local position offset so bounding center sits at (0, 0, 0.01)
+    const parent = obj.parent;
+    const localCenter = parent ? parent.worldToLocal(center.clone()) : center.clone();
+
+    const offsetX = obj.position.x - localCenter.x;
+    const offsetY = obj.position.y - localCenter.y;
+    const offsetZ = 0.01 - localCenter.z;
+
+    chapter.centerOffset = { x: offsetX, y: offsetY, z: offsetZ };
+    obj.position.set(offsetX, offsetY, offsetZ);
+    obj.updateMatrixWorld(true);
   }
 
   function applyViewTransform(chapter) {
@@ -172,15 +206,19 @@
     const clampedZoom = Math.min(MAX_ZOOM_FACTOR, Math.max(MIN_ZOOM_FACTOR, chapter.viewZoom || 1));
     chapter.viewZoom = clampedZoom;
 
-    // Model itself stays fixed at (0, 0, 0.01) with rotation (0, 0, 0)
+    // Keep rig centered at target origin (0, 0, 0)
+    chapter.rigEl.setAttribute("position", "0 0 0");
+
+    // Model stays fixed in orientation (0, 0, 0) and centered at its computed centerOffset
     const baseS = getBaseScale(chapter);
-    chapter.el.setAttribute("position", "0 0 0.01");
+    const off = chapter.centerOffset || { x: 0, y: 0, z: 0.01 };
+    chapter.el.setAttribute("position", `${off.x} ${off.y} ${off.z}`);
     chapter.el.setAttribute("rotation", "0 0 0");
     chapter.el.setAttribute("scale", `${baseS} ${baseS} ${baseS}`);
 
-    // Rig orbits the viewing angle around the fixed model and adjusts distance/scale
-    const yaw = chapter.viewYaw || 0;
-    const pitch = chapter.viewPitch || 0;
+    // Rig starts from top-down view and orbits around the fixed centered model
+    const yaw = chapter.viewYaw ?? INITIAL_VIEW_YAW;
+    const pitch = chapter.viewPitch ?? INITIAL_VIEW_PITCH;
     const distScale = 1 / clampedZoom;
     chapter.rigEl.setAttribute("rotation", `${pitch} ${yaw} 0`);
     chapter.rigEl.setAttribute("scale", `${distScale} ${distScale} ${distScale}`);
@@ -188,9 +226,9 @@
 
   function resetViewTransform(chapter) {
     if (!chapter) return;
-    chapter.viewYaw = 0;
-    chapter.viewPitch = 0;
-    chapter.viewZoom = 1;
+    chapter.viewYaw = INITIAL_VIEW_YAW;
+    chapter.viewPitch = INITIAL_VIEW_PITCH;
+    chapter.viewZoom = INITIAL_VIEW_ZOOM;
     applyViewTransform(chapter);
   }
 
@@ -234,12 +272,11 @@
         lastY = y;
 
         activeChapter.viewYaw = ((activeChapter.viewYaw || 0) - dx * ORBIT_SPEED) % 360;
-        activeChapter.viewPitch = Math.max(-75, Math.min(75, (activeChapter.viewPitch || 0) - dy * ORBIT_SPEED));
+        activeChapter.viewPitch = Math.max(-85, Math.min(85, (activeChapter.viewPitch || 0) - dy * ORBIT_SPEED));
         applyViewTransform(activeChapter);
       } else if (e.touches.length >= 2 && pinchStartDist > 0) {
         const dist = getTouchDistance(e.touches[0], e.touches[1]);
         if (dist > 0) {
-          // Pinch out (dist grows) -> zoom in (smaller viewZoom factor -> closer view)
           activeChapter.viewZoom = pinchStartZoom * (pinchStartDist / dist);
           applyViewTransform(activeChapter);
         }
@@ -274,7 +311,7 @@
       lastY = e.clientY;
 
       activeChapter.viewYaw = ((activeChapter.viewYaw || 0) - dx * ORBIT_SPEED) % 360;
-      activeChapter.viewPitch = Math.max(-75, Math.min(75, (activeChapter.viewPitch || 0) - dy * ORBIT_SPEED));
+      activeChapter.viewPitch = Math.max(-85, Math.min(85, (activeChapter.viewPitch || 0) - dy * ORBIT_SPEED));
       applyViewTransform(activeChapter);
     });
 
@@ -300,7 +337,7 @@
     const rigEl = document.createElement("a-entity");
     rigEl.classList.add("chapter-view-rig");
     rigEl.setAttribute("position", "0 0 0");
-    rigEl.setAttribute("rotation", "0 0 0");
+    rigEl.setAttribute("rotation", `${INITIAL_VIEW_PITCH} ${INITIAL_VIEW_YAW} 0`);
     rigEl.setAttribute("scale", "1 1 1");
 
     const modelEl = document.createElement("a-gltf-model");
@@ -318,7 +355,9 @@
     modelEl.setAttribute("animation-mixer", "loop: repeat");
     modelEl.addEventListener("model-loaded", () => {
       chapter.ready = true;
-      log(`model loaded: ${chapter.model}`);
+      centerModelInRig(chapter, modelEl);
+      applyViewTransform(chapter);
+      log(`model loaded & centered: ${chapter.model}`);
       preloadFailures.delete(chapter.model);
       if (chapter.blobUrl) {
         URL.revokeObjectURL(chapter.blobUrl);
