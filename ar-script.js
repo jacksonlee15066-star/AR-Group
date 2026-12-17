@@ -9,7 +9,8 @@
  *    recognized pages can display immediately without blocking scanner startup.
  * 3. Every camera failure is explained on screen with a Retry button.
  * 4. ?debug=1 shows an event log for phone-side troubleshooting.
- * 5. Models stay fixed; user gestures orbit the viewing angle and zoom distance.
+ * 5. Models stay completely fixed on the target; user gestures move/orbit
+ *    and zoom the camera view to inspect the scene.
  */
 (() => {
   "use strict";
@@ -22,11 +23,16 @@
 
   const DEBUG = new URLSearchParams(location.search).has("debug");
 
-  // Orbit & zoom tuning (controls viewing angle around the fixed model)
-  const ORBIT_SPEED = 0.45;       // degrees per pixel
-  const MIN_ZOOM_FACTOR = 0.45;   // closer view (larger apparent model)
-  const MAX_ZOOM_FACTOR = 2.6;    // farther view (smaller apparent model)
-  const WHEEL_ZOOM_STEP = 0.1;
+  // Camera view orbit & zoom tuning around the fixed model
+  const DEFAULT_CAM_YAW = 0;        // horizontal orbit angle (deg)
+  const DEFAULT_CAM_PITCH = 28;     // elevation angle looking at the scene (deg)
+  const DEFAULT_CAM_DIST = 1.6;     // distance from target/model origin
+  const MIN_CAM_DIST = 0.65;      // closer view (zoom in)
+  const MAX_CAM_DIST = 4.2;       // farther view (zoom out)
+
+  const ORBIT_SPEED = 0.45;         // degrees per pixel
+  const PINCH_ZOOM_SPEED = 0.006;   // distance change per pixel
+  const WHEEL_ZOOM_SPEED = 0.0015;  // wheel delta to distance
 
   /* ---------- 1. take over MindAR's auto-start ----------
      Editing the mindar-image attribute after A-Frame parsed it breaks the
@@ -39,6 +45,7 @@
       startArReal = system.start.bind(system);
       system.start = () => log("inner start() suppressed, using controlled start");
     }
+    configureCameraForGestureView();
     autoStart();
   }, { once: true });
 
@@ -138,16 +145,13 @@
     { number: 8, page: 9, targetIndex: 7, model: "scene8.glb", scale: 0.05 },
     { number: 9, page: 10, targetIndex: 8, model: "scene9.glb", scale: 0.05 },
     { number: 10, page: 11, targetIndex: 9, model: "Scene 10.glb", scale: 0.05 },
-    { number: 11, page: 12, targetIndex: 10, model: "scene 11.glb", scale: 0.05 },
+    { number: 11, page: 12, targetIndex: 10, model: "scene 11.glb", scale: 0.08 },
     { number: 12, page: 13, targetIndex: 11, model: "scene 12.glb", scale: 0.05 }
   ].map((chapter) => ({
     ...chapter,
     id: `target-${chapter.targetIndex}`,
     title: `Scene ${chapter.number}`,
-    pageLabel: `Page ${String(chapter.page).padStart(2, "0")}`,
-    viewYaw: 0,
-    viewPitch: 0,
-    viewZoom: 1
+    pageLabel: `Page ${String(chapter.page).padStart(2, "0")}`
   }));
 
   let currentLang = "en";
@@ -158,40 +162,71 @@
   let prefetchComplete = false;
   const preloadFailures = new Set();
 
+  // Camera view state (user adjusts camera view while models stay fixed)
+  let camYaw = DEFAULT_CAM_YAW;
+  let camPitch = DEFAULT_CAM_PITCH;
+  let camDist = DEFAULT_CAM_DIST;
+  let cameraEl = null;
+
   function assetUrl(relative) {
     return new URL(relative, location.href).href;
   }
 
-  /* ---------- 3.5 camera-relative view orbit & zoom (model stays fixed) ---------- */
+  /* ---------- 3.5 camera view control (models stay completely fixed) ---------- */
   function getBaseScale(chapter) {
     return (chapter ? chapter.scale : 0.1) * MODEL_SCALE;
   }
 
-  function applyViewTransform(chapter) {
-    if (!chapter || !chapter.rigEl || !chapter.el) return;
-    const clampedZoom = Math.min(MAX_ZOOM_FACTOR, Math.max(MIN_ZOOM_FACTOR, chapter.viewZoom || 1));
-    chapter.viewZoom = clampedZoom;
-
-    // Model itself stays fixed at (0, 0, 0.01) with rotation (0, 0, 0)
-    const baseS = getBaseScale(chapter);
+  function keepModelFixed(chapter) {
+    if (!chapter || !chapter.el) return;
+    const s = getBaseScale(chapter);
     chapter.el.setAttribute("position", "0 0 0.01");
     chapter.el.setAttribute("rotation", "0 0 0");
-    chapter.el.setAttribute("scale", `${baseS} ${baseS} ${baseS}`);
-
-    // Rig orbits the viewing angle around the fixed model and adjusts distance/scale
-    const yaw = chapter.viewYaw || 0;
-    const pitch = chapter.viewPitch || 0;
-    const distScale = 1 / clampedZoom;
-    chapter.rigEl.setAttribute("rotation", `${pitch} ${yaw} 0`);
-    chapter.rigEl.setAttribute("scale", `${distScale} ${distScale} ${distScale}`);
+    chapter.el.setAttribute("scale", `${s} ${s} ${s}`);
   }
 
-  function resetViewTransform(chapter) {
-    if (!chapter) return;
-    chapter.viewYaw = 0;
-    chapter.viewPitch = 0;
-    chapter.viewZoom = 1;
-    applyViewTransform(chapter);
+  function applyCameraView() {
+    if (!cameraEl || !window.THREE) return;
+    const THREE = window.THREE;
+
+    camDist = Math.max(MIN_CAM_DIST, Math.min(MAX_CAM_DIST, camDist));
+    camPitch = Math.max(-60, Math.min(80, camPitch));
+    camYaw = camYaw % 360;
+
+    const yawRad = THREE.MathUtils.degToRad(camYaw);
+    const pitchRad = THREE.MathUtils.degToRad(camPitch);
+
+    // Spherical coordinates around the fixed model origin (0, 0, 0.01)
+    const targetX = 0;
+    const targetY = 0;
+    const targetZ = 0.01;
+
+    const horizDist = camDist * Math.cos(pitchRad);
+    const x = targetX + horizDist * Math.sin(yawRad);
+    const y = targetY + camDist * Math.sin(pitchRad);
+    const z = targetZ + horizDist * Math.cos(yawRad);
+
+    cameraEl.object3D.position.set(x, y, z);
+    cameraEl.object3D.lookAt(targetX, targetY, targetZ);
+  }
+
+  function resetCameraView() {
+    camYaw = DEFAULT_CAM_YAW;
+    camPitch = DEFAULT_CAM_PITCH;
+    camDist = DEFAULT_CAM_DIST;
+    applyCameraView();
+  }
+
+  function configureCameraForGestureView() {
+    cameraEl = sceneEl.querySelector("a-camera") || sceneEl.camera && sceneEl.camera.el;
+    if (!cameraEl) {
+      cameraEl = document.createElement("a-camera");
+      sceneEl.appendChild(cameraEl);
+    }
+    // Disable A-Frame's built-in look/WASD controls so user drag & pinch cleanly drive the camera view
+    cameraEl.setAttribute("look-controls", "enabled: false");
+    cameraEl.setAttribute("wasd-controls", "enabled: false");
+    resetCameraView();
   }
 
   function getTouchDistance(t1, t2) {
@@ -200,32 +235,32 @@
     return Math.hypot(dx, dy);
   }
 
-  let isOrbiting = false;
+  let isDraggingView = false;
   let lastX = 0;
   let lastY = 0;
   let pinchStartDist = 0;
-  let pinchStartZoom = 1;
+  let pinchStartCamDist = DEFAULT_CAM_DIST;
 
   function setupViewGestures() {
     const targetArea = sceneEl.canvas || sceneEl;
 
     targetArea.addEventListener("touchstart", (e) => {
-      if (!activeChapter || !activeChapter.rigEl) return;
+      if (!activeChapter) return;
       if (e.touches.length === 1) {
-        isOrbiting = true;
+        isDraggingView = true;
         pinchStartDist = 0;
         lastX = e.touches[0].clientX;
         lastY = e.touches[0].clientY;
       } else if (e.touches.length >= 2) {
-        isOrbiting = false;
+        isDraggingView = false;
         pinchStartDist = getTouchDistance(e.touches[0], e.touches[1]);
-        pinchStartZoom = activeChapter.viewZoom || 1;
+        pinchStartCamDist = camDist;
       }
     }, { passive: true });
 
     targetArea.addEventListener("touchmove", (e) => {
-      if (!activeChapter || !activeChapter.rigEl) return;
-      if (e.touches.length === 1 && isOrbiting) {
+      if (!activeChapter) return;
+      if (e.touches.length === 1 && isDraggingView) {
         const x = e.touches[0].clientX;
         const y = e.touches[0].clientY;
         const dx = x - lastX;
@@ -233,76 +268,76 @@
         lastX = x;
         lastY = y;
 
-        activeChapter.viewYaw = ((activeChapter.viewYaw || 0) - dx * ORBIT_SPEED) % 360;
-        activeChapter.viewPitch = Math.max(-75, Math.min(75, (activeChapter.viewPitch || 0) - dy * ORBIT_SPEED));
-        applyViewTransform(activeChapter);
+        camYaw -= dx * ORBIT_SPEED;
+        camPitch += dy * ORBIT_SPEED;
+        applyCameraView();
       } else if (e.touches.length >= 2 && pinchStartDist > 0) {
         const dist = getTouchDistance(e.touches[0], e.touches[1]);
         if (dist > 0) {
-          // Pinch out (dist grows) -> zoom in (smaller viewZoom factor -> closer view)
-          activeChapter.viewZoom = pinchStartZoom * (pinchStartDist / dist);
-          applyViewTransform(activeChapter);
+          // Pinch out (dist increases) -> bring camera closer (smaller camDist)
+          camDist = pinchStartCamDist - (dist - pinchStartDist) * PINCH_ZOOM_SPEED;
+          applyCameraView();
         }
       }
     }, { passive: true });
 
     targetArea.addEventListener("touchend", (e) => {
       if (e.touches.length === 0) {
-        isOrbiting = false;
+        isDraggingView = false;
         pinchStartDist = 0;
       } else if (e.touches.length === 1) {
         pinchStartDist = 0;
-        isOrbiting = true;
+        isDraggingView = true;
         lastX = e.touches[0].clientX;
         lastY = e.touches[0].clientY;
       }
     }, { passive: true });
 
-    // Desktop mouse drag to orbit viewing angle
+    // Desktop mouse drag to adjust camera view angle
     targetArea.addEventListener("mousedown", (e) => {
-      if (!activeChapter || !activeChapter.rigEl || e.button !== 0) return;
-      isOrbiting = true;
+      if (!activeChapter || e.button !== 0) return;
+      isDraggingView = true;
       lastX = e.clientX;
       lastY = e.clientY;
     });
 
     window.addEventListener("mousemove", (e) => {
-      if (!isOrbiting || !activeChapter || !activeChapter.rigEl) return;
+      if (!isDraggingView || !activeChapter) return;
       const dx = e.clientX - lastX;
       const dy = e.clientY - lastY;
       lastX = e.clientX;
       lastY = e.clientY;
 
-      activeChapter.viewYaw = ((activeChapter.viewYaw || 0) - dx * ORBIT_SPEED) % 360;
-      activeChapter.viewPitch = Math.max(-75, Math.min(75, (activeChapter.viewPitch || 0) - dy * ORBIT_SPEED));
-      applyViewTransform(activeChapter);
+      camYaw -= dx * ORBIT_SPEED;
+      camPitch += dy * ORBIT_SPEED;
+      applyCameraView();
     });
 
     window.addEventListener("mouseup", () => {
-      isOrbiting = false;
+      isDraggingView = false;
     });
 
-    // Desktop wheel to zoom viewing distance
+    // Desktop wheel to zoom camera distance in/out
     targetArea.addEventListener("wheel", (e) => {
-      if (!activeChapter || !activeChapter.rigEl) return;
+      if (!activeChapter) return;
       e.preventDefault();
-      const delta = e.deltaY < 0 ? -WHEEL_ZOOM_STEP : WHEEL_ZOOM_STEP;
-      activeChapter.viewZoom = (activeChapter.viewZoom || 1) + delta;
-      applyViewTransform(activeChapter);
+      camDist += e.deltaY * WHEEL_ZOOM_SPEED;
+      applyCameraView();
     }, { passive: false });
   }
 
-  if (sceneEl.hasLoaded) setupViewGestures();
-  else sceneEl.addEventListener("loaded", setupViewGestures, { once: true });
+  if (sceneEl.hasLoaded) {
+    configureCameraForGestureView();
+    setupViewGestures();
+  } else {
+    sceneEl.addEventListener("loaded", () => {
+      configureCameraForGestureView();
+      setupViewGestures();
+    }, { once: true });
+  }
 
   /* ---------- 4. model loading and background preparation ---------- */
-  function createModelRig(chapter, src) {
-    const rigEl = document.createElement("a-entity");
-    rigEl.classList.add("chapter-view-rig");
-    rigEl.setAttribute("position", "0 0 0");
-    rigEl.setAttribute("rotation", "0 0 0");
-    rigEl.setAttribute("scale", "1 1 1");
-
+  function createModelEl(chapter, src) {
     const modelEl = document.createElement("a-gltf-model");
     let resolveModelReady;
     let rejectModelReady;
@@ -318,6 +353,7 @@
     modelEl.setAttribute("animation-mixer", "loop: repeat");
     modelEl.addEventListener("model-loaded", () => {
       chapter.ready = true;
+      keepModelFixed(chapter);
       log(`model loaded: ${chapter.model}`);
       preloadFailures.delete(chapter.model);
       if (chapter.blobUrl) {
@@ -335,11 +371,8 @@
       rejectModelReady(new Error(`Model failed to load: ${chapter.model}`));
     });
     modelEl.setAttribute("src", src);
-
-    rigEl.appendChild(modelEl);
-    rigEl.setAttribute("visible", false);
-    chapter.el = modelEl;
-    return rigEl;
+    modelEl.setAttribute("visible", false);
+    return modelEl;
   }
 
   function loadModel(chapter) {
@@ -376,23 +409,22 @@
       }
 
       chapter.blobUrl = URL.createObjectURL(blob);
-      const rigEl = createModelRig(chapter, chapter.blobUrl);
-      chapter.rigEl = rigEl;
-      targetEl.appendChild(rigEl);
+      const modelEl = createModelEl(chapter, chapter.blobUrl);
+      chapter.el = modelEl;
+      targetEl.appendChild(modelEl);
       if (activeChapter === chapter) {
-        applyViewTransform(chapter);
-        rigEl.setAttribute("visible", true);
+        keepModelFixed(chapter);
+        modelEl.setAttribute("visible", true);
       }
       await chapter.modelReady;
       return chapter.el;
     })().catch((error) => {
       chapter.loading = null;
       chapter.ready = false;
-      if (chapter.rigEl) {
-        chapter.rigEl.remove();
-        chapter.rigEl = null;
+      if (chapter.el) {
+        chapter.el.remove();
+        chapter.el = null;
       }
-      chapter.el = null;
       if (chapter.blobUrl) {
         URL.revokeObjectURL(chapter.blobUrl);
         chapter.blobUrl = null;
@@ -473,24 +505,23 @@
     targetEl.addEventListener("targetFound", () => {
       log(`targetFound ${chapter.id} (${chapter.model})`);
       if (activeChapter && activeChapter !== chapter) {
-        const previousRig = activeChapter.rigEl;
-        if (previousRig) previousRig.setAttribute("visible", false);
+        if (activeChapter.el) activeChapter.el.setAttribute("visible", false);
         if (audioEl) audioEl.pause();
       }
 
       const wasActive = activeChapter === chapter;
       activeChapter = chapter;
       if (!wasActive) {
-        resetViewTransform(chapter);
+        resetCameraView();
       }
 
-      if (chapter.rigEl && chapter.ready) {
-        applyViewTransform(chapter);
-        chapter.rigEl.setAttribute("visible", true);
+      if (chapter.el && chapter.ready) {
+        keepModelFixed(chapter);
+        chapter.el.setAttribute("visible", true);
         setStatus(`${chapter.pageLabel} detected`);
-      } else if (chapter.rigEl) {
-        applyViewTransform(chapter);
-        chapter.rigEl.setAttribute("visible", true);
+      } else if (chapter.el) {
+        keepModelFixed(chapter);
+        chapter.el.setAttribute("visible", true);
         setStatus(`Loading ${chapter.title}…`);
       } else {
         setStatus(`Loading ${chapter.title}…`);
@@ -502,10 +533,10 @@
 
     targetEl.addEventListener("targetLost", () => {
       log(`targetLost ${chapter.id}`);
-      if (chapter.rigEl) chapter.rigEl.setAttribute("visible", false);
+      if (chapter.el) chapter.el.setAttribute("visible", false);
       if (activeChapter === chapter) {
         activeChapter = null;
-        isOrbiting = false;
+        isDraggingView = false;
         pinchStartDist = 0;
         if (audioEl) audioEl.pause();
         setStatus(prefetchComplete
