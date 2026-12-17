@@ -25,8 +25,11 @@
 
   // Initial top-down (俯视) viewing angle & gesture tuning
   const INITIAL_VIEW_YAW = 0;
-  const INITIAL_VIEW_PITCH = 65; // 俯视角度（若觉得反了可改成 -65）
+  const INITIAL_VIEW_PITCH = 28; // 轻微俯视角度，避免钻到书页下方；若觉得反了可改 -28
   const INITIAL_VIEW_ZOOM = 1;
+
+  const MIN_PITCH = -45;
+  const MAX_PITCH = 65;
 
   const ORBIT_SPEED = 0.45;       // degrees per pixel
   const MIN_ZOOM_FACTOR = 0.45;   // closer view (larger apparent model)
@@ -132,19 +135,20 @@
     return isFinite(v) && v > 0 ? v : 1;
   })();
 
+  // 若某个模型导出朝向与其他模型不同，可在对应项加上 baseRot，例如 baseRot: "180 0 0"
   const chapters = [
-    { number: 1, page: 2, targetIndex: 0, model: "Scene 1.glb", scale: 0.1 },
-    { number: 2, page: 3, targetIndex: 1, model: "Scene 2.glb", scale: 0.1 },
-    { number: 3, page: 4, targetIndex: 2, model: "Scene3.glb", scale: 0.2 },
-    { number: 4, page: 5, targetIndex: 3, model: "Scene 4.glb", scale: 0.2 },
-    { number: 5, page: 6, targetIndex: 4, model: "scene5.glb", scale: 0.2 },
-    { number: 6, page: 7, targetIndex: 5, model: "Scene 6.glb", scale: 0.2 },
-    { number: 7, page: 8, targetIndex: 6, model: "scene7.glb", scale: 0.05 },
-    { number: 8, page: 9, targetIndex: 7, model: "scene8.glb", scale: 0.05 },
-    { number: 9, page: 10, targetIndex: 8, model: "scene9.glb", scale: 0.05 },
-    { number: 10, page: 11, targetIndex: 9, model: "Scene 10.glb", scale: 0.05 },
-    { number: 11, page: 12, targetIndex: 10, model: "scene 11.glb", scale: 0.08 },
-    { number: 12, page: 13, targetIndex: 11, model: "scene 12.glb", scale: 0.05 }
+    { number: 1, page: 2, targetIndex: 0, model: "Scene 1.glb", scale: 0.1, baseRot: "0 0 0" },
+    { number: 2, page: 3, targetIndex: 1, model: "Scene 2.glb", scale: 0.1, baseRot: "0 0 0" },
+    { number: 3, page: 4, targetIndex: 2, model: "Scene3.glb", scale: 0.2, baseRot: "0 0 0" },
+    { number: 4, page: 5, targetIndex: 3, model: "Scene 4.glb", scale: 0.2, baseRot: "0 0 0" },
+    { number: 5, page: 6, targetIndex: 4, model: "scene5.glb", scale: 0.2, baseRot: "0 0 0" },
+    { number: 6, page: 7, targetIndex: 5, model: "Scene 6.glb", scale: 0.2, baseRot: "0 0 0" },
+    { number: 7, page: 8, targetIndex: 6, model: "scene7.glb", scale: 0.05, baseRot: "0 0 0" },
+    { number: 8, page: 9, targetIndex: 7, model: "scene8.glb", scale: 0.05, baseRot: "0 0 0" },
+    { number: 9, page: 10, targetIndex: 8, model: "scene9.glb", scale: 0.05, baseRot: "0 0 0" },
+    { number: 10, page: 11, targetIndex: 9, model: "Scene 10.glb", scale: 0.05, baseRot: "0 0 0" },
+    { number: 11, page: 12, targetIndex: 10, model: "scene 11.glb", scale: 0.08, baseRot: "0 0 0" },
+    { number: 12, page: 13, targetIndex: 11, model: "scene 12.glb", scale: 0.05, baseRot: "0 0 0" }
   ].map((chapter) => ({
     ...chapter,
     id: `target-${chapter.targetIndex}`,
@@ -171,6 +175,10 @@
   /* ---------- 3.5 center alignment & camera-relative view orbit/zoom ---------- */
   function getBaseScale(chapter) {
     return (chapter ? chapter.scale : 0.1) * MODEL_SCALE;
+  }
+
+  function clampPitch(value) {
+    return Math.max(MIN_PITCH, Math.min(MAX_PITCH, value));
   }
 
   function centerModelInRig(chapter, modelEl) {
@@ -208,12 +216,14 @@
 
     const baseS = getBaseScale(chapter);
     const off = chapter.centerOffset || { x: 0, y: 0, z: 0.01 };
+    const baseRot = chapter.baseRot || "0 0 0";
     chapter.el.setAttribute("position", `${off.x} ${off.y} ${off.z}`);
-    chapter.el.setAttribute("rotation", "0 0 0");
+    chapter.el.setAttribute("rotation", baseRot);
     chapter.el.setAttribute("scale", `${baseS} ${baseS} ${baseS}`);
 
     const yaw = chapter.viewYaw ?? INITIAL_VIEW_YAW;
-    const pitch = chapter.viewPitch ?? INITIAL_VIEW_PITCH;
+    const pitch = clampPitch(chapter.viewPitch ?? INITIAL_VIEW_PITCH);
+    chapter.viewPitch = pitch;
     const distScale = 1 / clampedZoom;
     chapter.rigEl.setAttribute("rotation", `${pitch} ${yaw} 0`);
     chapter.rigEl.setAttribute("scale", `${distScale} ${distScale} ${distScale}`);
@@ -267,7 +277,7 @@
         lastY = y;
 
         activeChapter.viewYaw = ((activeChapter.viewYaw || 0) - dx * ORBIT_SPEED) % 360;
-        activeChapter.viewPitch = Math.max(-85, Math.min(85, (activeChapter.viewPitch || 0) - dy * ORBIT_SPEED));
+        activeChapter.viewPitch = clampPitch((activeChapter.viewPitch || 0) - dy * ORBIT_SPEED);
         applyViewTransform(activeChapter);
       } else if (e.touches.length >= 2 && pinchStartDist > 0) {
         const dist = getTouchDistance(e.touches[0], e.touches[1]);
@@ -290,6 +300,7 @@
       }
     }, { passive: true });
 
+    // Desktop mouse drag to orbit viewing angle
     targetArea.addEventListener("mousedown", (e) => {
       if (!activeChapter || !activeChapter.rigEl || e.button !== 0) return;
       isOrbiting = true;
@@ -305,7 +316,7 @@
       lastY = e.clientY;
 
       activeChapter.viewYaw = ((activeChapter.viewYaw || 0) - dx * ORBIT_SPEED) % 360;
-      activeChapter.viewPitch = Math.max(-85, Math.min(85, (activeChapter.viewPitch || 0) - dy * ORBIT_SPEED));
+      activeChapter.viewPitch = clampPitch((activeChapter.viewPitch || 0) - dy * ORBIT_SPEED);
       applyViewTransform(activeChapter);
     });
 
@@ -313,6 +324,7 @@
       isOrbiting = false;
     });
 
+    // Desktop wheel to zoom viewing distance
     targetArea.addEventListener("wheel", (e) => {
       if (!activeChapter || !activeChapter.rigEl) return;
       e.preventDefault();
@@ -342,7 +354,7 @@
     });
     modelEl.classList.add("chapter-model");
     modelEl.setAttribute("position", "0 0 0.01");
-    modelEl.setAttribute("rotation", "0 0 0");
+    modelEl.setAttribute("rotation", chapter.baseRot || "0 0 0");
     const s = getBaseScale(chapter);
     modelEl.setAttribute("scale", `${s} ${s} ${s}`);
     modelEl.setAttribute("animation-mixer", "loop: repeat");
@@ -467,6 +479,7 @@
     audioEl.currentTime = 0;
     audioEl.play().catch((error) => {
       if (requestId !== audioRequestId || activeChapter !== chapter || currentLang !== requestedLang) return;
+      // iOS blocks audio until the user has touched the screen once.
       if (error.name === "NotAllowedError") {
         log("narration blocked by autoplay policy");
         setStatus(`${chapter.pageLabel} detected — tap the screen to hear the story`);
