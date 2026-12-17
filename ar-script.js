@@ -9,7 +9,7 @@
  *    recognized pages can display immediately without blocking scanner startup.
  * 3. Every camera failure is explained on screen with a Retry button.
  * 4. ?debug=1 shows an event log for phone-side troubleshooting.
- * 5. Models stay fixed; initial view starts from above (top-down/俯视),
+ * 5. Models stay centered & fixed; initial view starts from above (top-down/俯视),
  *    and user gestures orbit the viewing angle and zoom distance.
  */
 (() => {
@@ -25,7 +25,7 @@
 
   // Initial top-down (俯视) viewing angle & gesture tuning
   const INITIAL_VIEW_YAW = 0;
-  const INITIAL_VIEW_PITCH = -65; // 俯视角度（若觉得反了可改成 +65）
+  const INITIAL_VIEW_PITCH = 65; // 俯视角度（若觉得反了可改成 -65）
   const INITIAL_VIEW_ZOOM = 1;
 
   const ORBIT_SPEED = 0.45;       // degrees per pixel
@@ -152,7 +152,8 @@
     pageLabel: `Page ${String(chapter.page).padStart(2, "0")}`,
     viewYaw: INITIAL_VIEW_YAW,
     viewPitch: INITIAL_VIEW_PITCH,
-    viewZoom: INITIAL_VIEW_ZOOM
+    viewZoom: INITIAL_VIEW_ZOOM,
+    centerOffset: { x: 0, y: 0, z: 0.01 }
   }));
 
   let currentLang = "en";
@@ -167,9 +168,35 @@
     return new URL(relative, location.href).href;
   }
 
-  /* ---------- 3.5 camera-relative view orbit & zoom (model stays fixed) ---------- */
+  /* ---------- 3.5 center alignment & camera-relative view orbit/zoom ---------- */
   function getBaseScale(chapter) {
     return (chapter ? chapter.scale : 0.1) * MODEL_SCALE;
+  }
+
+  function centerModelInRig(chapter, modelEl) {
+    if (!chapter || !modelEl || !modelEl.object3D || !window.THREE) return;
+    const THREE = window.THREE;
+    const obj = modelEl.object3D;
+
+    obj.position.set(0, 0, 0.01);
+    obj.updateMatrixWorld(true);
+
+    const box = new THREE.Box3().setFromObject(obj);
+    if (box.isEmpty()) return;
+
+    const center = new THREE.Vector3();
+    box.getCenter(center);
+
+    const parent = obj.parent;
+    const localCenter = parent ? parent.worldToLocal(center.clone()) : center.clone();
+
+    const offsetX = obj.position.x - localCenter.x;
+    const offsetY = obj.position.y - localCenter.y;
+    const offsetZ = 0.01 - localCenter.z;
+
+    chapter.centerOffset = { x: offsetX, y: offsetY, z: offsetZ };
+    obj.position.set(offsetX, offsetY, offsetZ);
+    obj.updateMatrixWorld(true);
   }
 
   function applyViewTransform(chapter) {
@@ -177,13 +204,14 @@
     const clampedZoom = Math.min(MAX_ZOOM_FACTOR, Math.max(MIN_ZOOM_FACTOR, chapter.viewZoom || 1));
     chapter.viewZoom = clampedZoom;
 
-    // Model itself stays fixed at (0, 0, 0.01) with rotation (0, 0, 0)
+    chapter.rigEl.setAttribute("position", "0 0 0");
+
     const baseS = getBaseScale(chapter);
-    chapter.el.setAttribute("position", "0 0 0.01");
+    const off = chapter.centerOffset || { x: 0, y: 0, z: 0.01 };
+    chapter.el.setAttribute("position", `${off.x} ${off.y} ${off.z}`);
     chapter.el.setAttribute("rotation", "0 0 0");
     chapter.el.setAttribute("scale", `${baseS} ${baseS} ${baseS}`);
 
-    // Rig starts from top-down view and orbits around the fixed model on user drag
     const yaw = chapter.viewYaw ?? INITIAL_VIEW_YAW;
     const pitch = chapter.viewPitch ?? INITIAL_VIEW_PITCH;
     const distScale = 1 / clampedZoom;
@@ -262,7 +290,6 @@
       }
     }, { passive: true });
 
-    // Desktop mouse drag to orbit viewing angle
     targetArea.addEventListener("mousedown", (e) => {
       if (!activeChapter || !activeChapter.rigEl || e.button !== 0) return;
       isOrbiting = true;
@@ -286,7 +313,6 @@
       isOrbiting = false;
     });
 
-    // Desktop wheel to zoom viewing distance
     targetArea.addEventListener("wheel", (e) => {
       if (!activeChapter || !activeChapter.rigEl) return;
       e.preventDefault();
@@ -322,7 +348,9 @@
     modelEl.setAttribute("animation-mixer", "loop: repeat");
     modelEl.addEventListener("model-loaded", () => {
       chapter.ready = true;
-      log(`model loaded: ${chapter.model}`);
+      centerModelInRig(chapter, modelEl);
+      applyViewTransform(chapter);
+      log(`model loaded & centered: ${chapter.model}`);
       preloadFailures.delete(chapter.model);
       if (chapter.blobUrl) {
         URL.revokeObjectURL(chapter.blobUrl);
@@ -439,7 +467,6 @@
     audioEl.currentTime = 0;
     audioEl.play().catch((error) => {
       if (requestId !== audioRequestId || activeChapter !== chapter || currentLang !== requestedLang) return;
-      // iOS blocks audio until the user has touched the screen once.
       if (error.name === "NotAllowedError") {
         log("narration blocked by autoplay policy");
         setStatus(`${chapter.pageLabel} detected — tap the screen to hear the story`);
